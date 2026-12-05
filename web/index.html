@@ -13052,7 +13052,9 @@ document.addEventListener('change', e => { if (e.target.matches && e.target.matc
 .cr-th{cursor:pointer;user-select:none;white-space:nowrap}.cr-th:hover{color:var(--ink)}
 .cr-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:middle}
 .cr-held td{background:color-mix(in srgb,var(--s4) 7%,transparent)}
-@media (max-width:1100px){.pots-row{grid-template-columns:1fr}.cr-hero{grid-template-columns:1fr}}
+@media (max-width:1100px){.pots-row{grid-template-columns:minmax(0,1fr)}.cr-hero{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.pot-card{padding:12px;gap:8px}.pot-svg{width:118px;height:auto}.pot-info b{font-size:1.25rem}.pot-g{flex-wrap:wrap}.pot-g select{max-width:100%}}
+.pot-card{min-width:0}.pot-info{flex:1}
 </style>
 <script>
 /* ================= v9.37: Bitcoin — quanto já foi minerado =================
@@ -13254,3 +13256,69 @@ vHome = function () {
 .nt-rec{text-decoration:none;color:inherit}
 @media (max-width:760px){.nt-grid{grid-template-columns:1fr}.nt-af{grid-template-columns:1fr 1fr}}
 </style>
+<script>
+/* ================= v9.38.1: celular — menu completo e avisos que não bloqueiam o toque =================
+   No celular a barra de baixo (5 atalhos) cobria o menu lateral, e não havia como chegar em Ferramentas, Contas, Dívidas etc.
+   Agora a barra tem "Menu", que abre todas as seções. O aviso (toast) some sem bloquear os toques e fica acima da barra. */
+function mmVLabel(k) { return (VIEWS.find(v => v[0] === k) || [])[1] || SUB_LABEL[k] || k; }
+function mmVIcon(k) { return (VIEWS.find(v => v[0] === k) || [])[2] || 'list'; }
+function mmSheet() {
+  const tools = (NAV_TREE.find(g => g[0] === 'Ferramentas') || [null, []])[1];
+  const quick = `<div class="mm-quick">${tools.map(k => `<a href="#${k}" data-mm-go class="${S.view === k ? 'on' : ''}">${ic(mmVIcon(k))}<span>${esc(mmVLabel(k))}</span></a>`).join('')}</div>`;
+  const groups = NAV_TREE.filter(g => g[0] !== 'Ferramentas').map(([g, items]) => `<div class="mm-g"><div class="mm-gt">${esc(g)}</div>${items.map(it => {
+    if (it.startsWith('@')) { const H = HUBS[it.slice(1)]; if (!H) return '';
+      return `<div class="mm-hub"><a class="mm-ht" href="#${H.views[0]}" data-mm-go>${ic(H.icon)}<b>${esc(H.label)}</b></a><div class="mm-subs">${H.views.map(v => `<a href="#${v}" data-mm-go class="${S.view === v ? 'on' : ''}">${esc(SUB_LABEL[v] || mmVLabel(v))}</a>`).join('')}</div></div>`; }
+    return `<a class="mm-one ${S.view === it ? 'on' : ''}" href="#${it}" data-mm-go>${ic(mmVIcon(it))}<b>${esc(mmVLabel(it))}</b></a>`;
+  }).join('')}</div>`).join('');
+  return `<div class="mm-back" data-mm-close></div><div class="mm-sheet" role="dialog" aria-label="Menu"><div class="mm-head"><div class="mono">WS</div><b>W.S. Finance</b>
+      <button class="icon-btn" data-act="theme" aria-label="Alternar tema">${ic(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>
+      ${DB.mode === 'sb' ? `<button class="icon-btn" data-act="logout" aria-label="Sair">${ic('logout')}</button>` : ''}
+      <button class="icon-btn" data-mm-close aria-label="Fechar menu">${ic('x')}</button></div>
+    <div class="mm-body">${quick}${groups}</div>
+    <div class="mm-foot faint">${DB.mode === 'sb' ? esc(DB.session?.user?.email || '') : DB.mode === 'mcp' ? 'Supabase via conector Claude' : ''}${window.WSFAndroid ? ' · app Android' : ''}</div></div>`;
+}
+function mmOpen() { if (document.getElementById('mm')) return; document.body.insertAdjacentHTML('beforeend', `<div id="mm">${mmSheet()}</div>`); document.documentElement.classList.add('mm-on'); }
+function mmClose() { document.getElementById('mm')?.remove(); document.documentElement.classList.remove('mm-on'); }
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-mm-open]')) { e.preventDefault(); mmOpen(); return; }
+  if (e.target.closest('[data-mm-close]')) { mmClose(); return; }
+  if (e.target.closest('[data-mm-go]')) setTimeout(mmClose, 10);
+});
+window.addEventListener('hashchange', () => setTimeout(mmClose, 0));
+const _renderShellV9381 = renderShell;
+renderShell = function () {
+  const r = _renderShellV9381.apply(this, arguments);
+  const nav = document.getElementById('mnav');
+  if (nav && !nav.querySelector('[data-mm-open]')) nav.insertAdjacentHTML('beforeend', `<button type="button" class="mnav-menu" data-mm-open aria-label="Menu com todas as seções">${ic('list')}<span>Menu</span></button>`);
+  return r;
+};
+/* aviso: sem texto e sem bloquear toque depois que some */
+(function () { const _t = toast; toast = function (msg, err) { _t(msg, err); clearTimeout(window.__tClr); window.__tClr = setTimeout(() => { const t = document.getElementById('toast'); if (t && !t.classList.contains('show')) t.textContent = ''; }, err ? 6400 : 3200); }; })();
+document.head.insertAdjacentHTML('beforeend', `<style>
+.toast{pointer-events:none}.toast.show{pointer-events:auto}
+@media (max-width:760px){
+  .rail{display:none!important}
+  html,body{overflow-x:clip}
+  .dol-tbl{display:block;overflow-x:auto;max-width:100%}
+  .wb-add{flex-wrap:wrap;max-width:100%}.wb-add>*{min-width:0}
+  .toast{bottom:calc(92px + env(safe-area-inset-bottom))}
+  #mnav{grid-template-columns:repeat(6,minmax(0,1fr))!important}
+  #mnav .mnav-menu{display:flex;flex-direction:column;align-items:center;gap:3px;min-height:44px;border:0;background:none;color:var(--ink-3);font:inherit;font-size:.68rem;cursor:pointer}
+  #mnav .mnav-menu svg{width:22px;height:22px;stroke:currentColor}
+}
+#mm{position:fixed;inset:0;z-index:300}
+.mm-back{position:absolute;inset:0;background:rgba(0,0,0,.45)}
+.mm-sheet{position:absolute;left:0;right:0;bottom:0;max-height:88vh;display:flex;flex-direction:column;background:var(--paper);border-radius:20px 20px 0 0;border-top:1px solid var(--line);box-shadow:0 -10px 40px rgba(0,0,0,.4);animation:mmUp .22s ease-out}
+@keyframes mmUp{from{transform:translateY(40px);opacity:0}}
+.mm-head{display:flex;align-items:center;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--line)}.mm-head b{margin-right:auto}
+.mm-body{overflow-y:auto;padding:6px 14px 10px;overscroll-behavior:contain}
+.mm-quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:10px 0 6px}.mm-quick a{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 4px;border-radius:14px;background:var(--surface-2);color:var(--ink);text-decoration:none;font-size:.72rem;text-align:center;line-height:1.2}.mm-quick a.on{outline:2px solid var(--ink)}.mm-quick svg{width:22px;height:22px;stroke:currentColor}
+.mm-g{padding:8px 0}.mm-gt{font-size:.72rem;font-weight:700;color:var(--ink-3);margin:4px 2px 6px}
+.mm-one,.mm-ht{display:flex;align-items:center;gap:10px;padding:10px 10px;border-radius:12px;color:var(--ink);text-decoration:none}
+.mm-one svg,.mm-ht svg{width:20px;height:20px;stroke:currentColor}.mm-one.on{background:var(--surface-2)}
+.mm-subs{display:flex;flex-wrap:wrap;gap:6px;padding:0 6px 8px 40px}
+.mm-subs a{padding:7px 11px;border-radius:999px;border:1px solid var(--line);color:var(--ink-2);text-decoration:none;font-size:.82rem}.mm-subs a.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.mm-foot{padding:8px 16px calc(12px + env(safe-area-inset-bottom));font-size:.74rem;border-top:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){.mm-sheet{animation:none}}
+</style>`);
+</script>
