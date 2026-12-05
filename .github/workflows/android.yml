@@ -1,0 +1,57 @@
+name: Gerar APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Chave de assinatura
+        env:
+          KS_B64: ${{ secrets.WSF_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/wsf.jks"
+            echo "WSF_KEYSTORE_PATH=$RUNNER_TEMP/wsf.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sem a chave WSF_KEYSTORE_B64: o APK sai assinado com a chave de depuração."
+          fi
+      - name: Compilar
+        env:
+          WSF_KEYSTORE_PASSWORD: ${{ secrets.WSF_KEYSTORE_PASSWORD }}
+          WSF_KEY_ALIAS: wsf
+        run: |
+          OWNER="${GITHUB_REPOSITORY%/*}"; REPO="${GITHUB_REPOSITORY#*/}"
+          gradle -p android assembleRelease --no-daemon \
+            -PversionCode=${{ github.run_number }} -PversionName=1.0.${{ github.run_number }} \
+            -PappUrl="https://${OWNER,,}.github.io/${REPO}/"
+          cp android/app/build/outputs/apk/release/app-release.apk ws-finance.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ws-finance-apk
+          path: ws-finance.apk
+      - name: Publicar para baixar
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: W.S. Finance 1.0.${{ github.run_number }}
+          make_latest: "true"
+          files: ws-finance.apk
+          body: |
+            Baixe **ws-finance.apk** no celular e abra o arquivo para instalar.
+            Link fixo para a versão mais nova: https://github.com/${{ github.repository }}/releases/latest/download/ws-finance.apk
