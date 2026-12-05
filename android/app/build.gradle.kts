@@ -21,26 +21,22 @@ android {
         buildConfigField("String", "APP_URL", "\"$appUrl\"")
     }
 
+    val ksPath: String? = System.getenv("WSF_KEYSTORE_PATH")
+    val hasKs = ksPath != null && file(ksPath).exists()
     signingConfigs {
-        create("release") {
-            val ks = System.getenv("WSF_KEYSTORE_PATH")
-            if (ks != null && file(ks).exists()) {
-                storeFile = file(ks)
-                storePassword = System.getenv("WSF_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("WSF_KEY_ALIAS") ?: "wsf"
-                keyPassword = System.getenv("WSF_KEY_PASSWORD") ?: System.getenv("WSF_KEYSTORE_PASSWORD")
-            } else {
-                // sem chave própria: usa a de depuração (o APK instala, mas atualizações exigem a mesma chave)
-                val dbg = signingConfigs.getByName("debug")
-                storeFile = dbg.storeFile; storePassword = dbg.storePassword; keyAlias = dbg.keyAlias; keyPassword = dbg.keyPassword
-            }
+        if (hasKs) create("release") {
+            storeFile = file(ksPath!!)
+            storePassword = System.getenv("WSF_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("WSF_KEY_ALIAS") ?: "wsf"
+            keyPassword = System.getenv("WSF_KEY_PASSWORD") ?: System.getenv("WSF_KEYSTORE_PASSWORD")
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            // sem a chave própria, assina com a de depuração (instala, mas cada build pode ter outra chave)
+            signingConfig = signingConfigs.getByName(if (hasKs) "release" else "debug")
         }
     }
     buildFeatures { buildConfig = true }
