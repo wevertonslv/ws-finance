@@ -3235,7 +3235,13 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && $('#modal-root').innerHTML) closeModal();
   if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !/input|select|textarea/i.test(document.activeElement.tagName) && !$('#modal-root').innerHTML && S.d) { e.preventDefault(); openTx(); }
 });
-let rzT; window.addEventListener('resize', () => { clearTimeout(rzT); rzT = setTimeout(() => S.d && !$('#modal-root').innerHTML && render(), 250); });
+let rzT, rzW = window.innerWidth; window.addEventListener('resize', () => {
+  // só redesenha quando a largura muda (girar a tela, janela); o teclado do celular muda só a altura e não pode tirar o foco do campo
+  clearTimeout(rzT); rzT = setTimeout(() => {
+    const w = window.innerWidth, typing = /input|select|textarea/i.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable;
+    if (Math.abs(w - rzW) < 40 || typing) return;
+    rzW = w; if (S.d && !$('#modal-root').innerHTML) render();
+  }, 250); });
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (!VIEWS.some(x => x[0] === v) || !S.d) return; S.view = v; const go = () => { render(); window.scrollTo(0, 0); }; if (document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches) document.startViewTransition(go); else go(); });
 
 /* ---------- login (versão PWA hospedada) ---------- */
