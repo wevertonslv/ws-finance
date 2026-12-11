@@ -13804,3 +13804,159 @@ document.addEventListener('input', e => { if (e.target.matches && e.target.match
 .fg-list td,.fg-list th{white-space:nowrap}.fg-list .link.on{color:var(--s1)}
 @media (max-width:760px){.fg-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.fgb.big{min-width:54px;height:50px;font-size:1.35rem}}
 </style>
+<script>
+/* ================= v9.42: eventos no gráfico, calendário de resultados e saúde da carteira =================
+   Eventos: fatos relevantes da CVM e 8-K/10-Q/10-K da SEC (fn_company_reports, ação reports) marcados no gráfico de preço.
+   Resultados: próxima divulgação e surpresas dos últimos trimestres (est_data, Yahoo); calendário em Proventos e Acompanhando.
+   Saúde da carteira: notas das posições do usuário, peso, renda estimada e concentração (fn_portfolio_health; nada vai para IA). */
+if (S.pxo && S.pxo.ev === undefined) S.pxo.ev = true;
+const EV_ITEMS = {'1.01': 'acordo relevante', '1.02': 'fim de acordo', '1.03': 'falência ou recuperação', '2.01': 'compra ou venda de ativos', '2.02': 'resultado do trimestre', '2.03': 'nova dívida', '2.05': 'reestruturação', '2.06': 'baixa contábil',
+  '3.01': 'aviso de deslistagem', '3.02': 'venda de ações', '4.01': 'troca de auditor', '4.02': 'balanço refeito', '5.01': 'mudança de controle', '5.02': 'troca de executivos ou conselho', '5.03': 'mudança no estatuto', '5.07': 'votação de acionistas', '7.01': 'comunicado ao mercado', '8.01': 'outro evento'};
+/* lista de eventos de um ativo: [{d, k: 'R'|'F', t, url}] */
+function evList(sym) {
+  const R = S.rep?.[sym]; if (!R || R.loading || !Array.isArray(R.docs)) return null;
+  const out = [];
+  for (const x of R.docs) {
+    const d = String(x.date || '').slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
+    const f = String(x.form || '');
+    if (/^10-[KQ]/.test(f) || /^(DFP|ITR)$/i.test(f) || x.kind === 'anual' || x.kind === 'trimestral') out.push({d, k: 'R', t: f.startsWith('10-K') || /DFP|anual/i.test(f + x.kind) ? 'Balanço anual entregue' : 'Balanço trimestral entregue', url: x.url});
+    else if (f === '8-K') { const its = String(x.items || '').split(',').map(s => s.trim()).filter(i => i && i !== '9.01'); if (!its.length) continue; const res = its.includes('2.02');
+      out.push({d, k: res ? 'R' : 'F', t: (res ? 'Resultado divulgado' : '8-K') + ': ' + its.map(i => EV_ITEMS[i] || 'item ' + i).join(', '), url: x.url}); }
+    else if (x.kind === 'resultado' && x.title) out.push({d, k: 'R', t: x.title, url: x.url});
+    else if (/fato relevante/i.test(f) || x.kind === 'fato') out.push({d, k: 'F', t: x.title || 'Fato relevante', url: x.url});
+  }
+  return out.sort((a, b) => a.d < b.d ? -1 : 1);
+}
+const _loadReportsV942 = loadReports;
+loadReports = async function (sym, force) { await _loadReportsV942.apply(this, arguments); if (S.view === 'resultado' && typeof cpRR === 'function') cpRR(); };
+const _pxToolsV942 = pxTools;
+pxTools = function (sym, rg) {
+  const h = _pxToolsV942.apply(this, arguments);
+  return h.replace('<form class="pxo-buyf"', `<button type="button" class="chip" data-pxo="ev" aria-pressed="${!!S.pxo.ev}" title="Fatos relevantes, resultados e comunicados oficiais no gráfico">${ic('flag')}Eventos</button><form class="pxo-buyf"`);
+};
+const _pxOverlayV942 = pxOverlay;
+pxOverlay = function (sym, v, dates, rg, fmt) {
+  const o = _pxOverlayV942.apply(this, arguments);
+  if (S.pxo.ev && dates && dates.length) {
+    if (!S.rep?.[sym]) setTimeout(() => loadReports(sym), 0);
+    const L = evList(sym);
+    if (L) { const d0 = dates[0], d1 = dates[dates.length - 1]; const by = {};
+      for (const e of L) { if (e.d < d0 || e.d > d1) continue; let i = dates.findIndex(x => x >= e.d); if (i < 0) i = dates.length - 1; (by[i] = by[i] || []).push(e); }
+      o.events = Object.entries(by).map(([i, es]) => ({i: +i, es})); }
+  }
+  return o;
+};
+const _chOverlayV942 = chOverlay;
+chOverlay = function (o, c) {
+  let g = _chOverlayV942.apply(this, arguments);
+  if (o.events && o.events.length) {
+    const {X, Y, T, B, H} = c, v = o.values || [], dd = i => o.dates?.[i] ? new Date(o.dates[i] + 'T12:00').toLocaleDateString('pt-BR') : '';
+    g += '<g class="ev-g">' + o.events.map(({i, es}) => { const k = es.some(e => e.k === 'F') ? 'F' : 'R', x = X(i), y = v[i] != null ? Y(v[i]) : H - B;
+      return `<g class="ev-m ev-${k}"><title>${esc(dd(i) + ' · ' + es.map(e => e.t).join(' | '))}</title><line x1="${x}" x2="${x}" y1="${y + 6}" y2="${H - B}" /><circle cx="${x}" cy="${H - B - 7}" r="7"/><text x="${x}" y="${H - B - 4}" text-anchor="middle">${es.length > 1 ? es.length : k}</text></g>`; }).join('') + '</g>';
+  }
+  return g;
+};
+const _pxSwingListV942 = pxSwingList;
+pxSwingList = function (sym, v, dates, rg, fmt) {
+  let h = _pxSwingListV942.apply(this, arguments);
+  if (!S.pxo.ev || !dates?.length) return h;
+  const L = evList(sym); if (!L) return h + '<p class="faint ev-note">Buscando os eventos oficiais…</p>';
+  const inR = L.filter(e => e.d >= dates[0] && e.d <= dates[dates.length - 1]);
+  if (!inR.length) return h + `<p class="faint ev-note">Nenhum fato relevante ou resultado oficial neste período${isBR(sym) ? ' (a lista da CVM começa em out/2025)' : ''}.</p>`;
+  const px = d => { const i = dates.findIndex(x => x >= d); return i >= 0 ? v[i] : null; }, lastV = v[v.length - 1];
+  const rows = inR.slice(-8).reverse().map(e => { const p = px(e.d); return `<tr><td class="num">${new Date(e.d + 'T12:00').toLocaleDateString('pt-BR')}</td><td><span class="ev-k ev-${e.k}">${e.k === 'R' ? 'Resultado' : 'Fato'}</span></td><td>${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.t)}</a>` : esc(e.t)}</td><td class="r num">${p ? `<span class="${lastV >= p ? 'pos' : 'neg'}">${pctS((lastV / p - 1) * 100, 1)}</span>` : ''}</td></tr>`; }).join('');
+  return h + `<details class="ev-list" open><summary>Eventos no período (${inR.length})</summary><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th>Tipo</th><th>O que foi</th><th class="r" title="Variação da cotação desde o evento até o fim do gráfico">Desde então</th></tr></thead><tbody>${rows}</tbody></table></div><p class="faint ev-note">${isBR(sym) ? 'Fatos relevantes entregues à CVM (desde out/2025).' : 'Formulários 8-K, 10-Q e 10-K entregues à SEC.'} Passe o mouse nas marcas do gráfico para ver o evento. Coincidir no tempo não prova que o evento moveu a cotação.</p></details>`;
+};
+/* próxima divulgação e surpresas (seção Resultados da página da empresa) */
+function earnPanel(sym) {
+  const G = S.fg[sym]; if (!G) { setTimeout(() => fgLoad(sym), 0); return ''; }
+  const E = G.est; if (!E) return '';
+  const cur = isBR(sym) ? 'R$' : 'US$', C = E.cal || {}, nx = (C.next || [])[0], H = (E.hist || []).filter(h => h.act != null && h.est != null);
+  const days = nx ? Math.round((new Date(nx + 'T12:00') - new Date()) / 864e5) : null;
+  const top = nx ? `<div class="er-next"><div><span class="faint">Próxima divulgação</span><b>${new Date(nx + 'T12:00').toLocaleDateString('pt-BR', {day: '2-digit', month: 'long', year: 'numeric'})}</b><span class="faint">${days != null && days >= 0 ? `em ${days} dia${days === 1 ? '' : 's'}` : ''}${C.estimado ? ' · data estimada' : ' · data confirmada'}</span></div>${C.est != null ? `<div><span class="faint">LPA esperado</span><b>${cur} ${fmtN(C.est, 2)}</b></div>` : ''}${C.rev ? `<div><span class="faint">Receita esperada</span><b>${bigMoney(C.rev, isBR(sym) ? 'BRL' : 'USD')}</b></div>` : ''}</div>` : '';
+  if (!H.length && !top) return '';
+  const beats = H.filter(h => h.act >= h.est).length;
+  const rows = H.map(h => { const s = h.sur != null ? h.sur * 100 : (h.act / h.est - 1) * 100 * Math.sign(h.est); return `<tr><td>${ftLabel({pe: h.q}, 'Q')}</td><td class="r num">${cur} ${fmtN(h.est, 2)}</td><td class="r num"><b>${cur} ${fmtN(h.act, 2)}</b></td><td class="r num ${s >= 0 ? 'pos' : 'neg'}">${pctS(s, 1)}</td><td><span class="er-bar"><i class="${s >= 0 ? 'up' : 'dn'}" style="width:${Math.min(100, Math.abs(s) * 5)}%"></i></span></td></tr>`; }).join('');
+  return `<div class="cp-card er"><h4 class="hb-h4">Divulgação de resultados</h4>${top}${H.length ? `<p class="ft-read">Nos últimos ${H.length} trimestres, o lucro por ação veio acima do esperado pelos analistas ${beats} ${beats === 1 ? 'vez' : 'vezes'}.</p><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Trimestre</th><th class="r">Esperado</th><th class="r">Veio</th><th class="r">Surpresa</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}<p class="faint ft-note">Estimativas e datas reunidas pelo Yahoo Finance. Data "estimada" ainda não foi anunciada pela empresa.</p></div>`;
+}
+const _cpPageV942 = cpPage;
+cpPage = function (sym) {
+  let h = _cpPageV942.apply(this, arguments);
+  const ep = earnPanel(sym); if (!ep) return h;
+  const a = h.indexOf('<section class="cp-sec" id="cp-resultados"'); if (a < 0) return h;
+  const b = h.indexOf('<section class="cp-sec"', a + 10); if (b < 0) return h;
+  const end = h.lastIndexOf('</section>', b);
+  return h.slice(0, end) + ep + h.slice(end);
+};
+/* calendário de resultados: Proventos (todos do país) e Acompanhando (os seus) */
+S.earn = S.earn || {};
+async function earnLoad(r) { if (S.earn[r]) return; S.earn[r] = {loading: true}; try { S.earn[r] = {rows: await DB.action('earn_calendar', {region: r, days: 45}) || []}; } catch (e) { S.earn[r] = {error: friendly(e)}; } if (['proventos', 'acompanhando'].includes(S.view)) { const y = window.scrollY; render(); window.scrollTo(0, y); } }
+function earnCal(onlyMine) {
+  const regs = onlyMine ? ['BR', 'US'] : [S.ctry]; regs.forEach(r => { if (!S.earn[r]) setTimeout(() => earnLoad(r), 0); });
+  if (regs.some(r => !S.earn[r] || S.earn[r].loading)) return '<div class="skel" style="height:160px"></div>';
+  const fol = new Set((S.followSet || []).map(normSym));
+  let rows = regs.flatMap(r => S.earn[r].rows || []); if (onlyMine) rows = rows.filter(x => fol.has(normSym(x.s)));
+  if (!onlyMine) rows = rows.filter(x => x.kind !== 'etf').slice(0, 80);
+  if (!rows.length) return onlyMine ? '' : '<p class="faint">Nenhuma divulgação prevista nos próximos 45 dias.</p>';
+  const grp = {}; rows.forEach(x => { const k = x.d.slice(0, 10); (grp[k] = grp[k] || []).push(x); });
+  const body = Object.entries(grp).slice(0, onlyMine ? 12 : 30).map(([d, xs]) => `<div class="ec-day"><div class="ec-d"><b>${new Date(d + 'T12:00').toLocaleDateString('pt-BR', {day: '2-digit'})}</b><span>${new Date(d + 'T12:00').toLocaleDateString('pt-BR', {month: 'short', weekday: 'short'})}</span></div><div class="ec-items">${xs.map(x => `<button type="button" class="ec-it${fol.has(normSym(x.s)) ? ' mine' : ''}" data-act="analyze" data-s="${esc(x.s)}" title="${esc(x.n || '')}${x.estimado ? ' · data estimada' : ''}"><b>${esc(x.s.replace('.SA', ''))}</b>${x.est != null ? `<span>LPA ${fmtN(x.est, 2)}</span>` : ''}${x.sur != null ? `<span class="${x.sur >= 0 ? 'pos' : 'neg'}">${pctS(x.sur, 0)}</span>` : ''}${x.estimado ? '<i>~</i>' : ''}</button>`).join('')}</div></div>`).join('');
+  return `<div class="ec">${body}</div><p class="faint ft-note">LPA = lucro por ação esperado; % = surpresa média dos últimos 4 trimestres; ~ = data estimada. ${onlyMine ? '' : 'Destaque nos ativos que você acompanha. '}Fonte: Yahoo Finance.</p>`;
+}
+const _vProventosV942 = vProventos;
+vProventos = function () { return _vProventosV942.apply(this, arguments) + `<div class="panel"><h3 style="margin-top:0">Divulgação de resultados</h3><p class="faint" style="margin-top:-6px">Empresas ${S.ctry === 'BR' ? 'brasileiras' : 'americanas'} que divulgam resultado nos próximos 45 dias.</p>${earnCal(false)}</div>`; };
+const _vAcompV942 = vAcompanhando;
+vAcompanhando = function () { const h = _vAcompV942.apply(this, arguments), c = earnCal(true); return c ? h + `<div class="panel"><h3 style="margin-top:0">Próximos resultados dos seus ativos</h3>${c}</div>` : h; };
+/* saúde da carteira (Investimentos) */
+S.ph = S.ph || null;
+async function phLoad() { if (S.ph) return; S.ph = {loading: true}; try { S.ph = await DB.action('portfolio_health', {}) || {rows: []}; } catch (e) { S.ph = {error: friendly(e)}; } if (S.view === 'investimentos') { const y = window.scrollY; render(); window.scrollTo(0, y); } }
+function phPanel() {
+  if (!S.ph) setTimeout(phLoad, 0);
+  if (!S.ph || S.ph.loading) return '<div class="panel"><h3 style="margin-top:0">Saúde da carteira</h3><div class="skel" style="height:160px"></div></div>';
+  if (S.ph.error) return `<div class="panel"><h3 style="margin-top:0">Saúde da carteira</h3><div class="banner">${ic('alert', 18)}<span>${esc(S.ph.error)}</span></div></div>`;
+  const V = typeof potValues === 'function' ? potValues() : null, fx = usdRate();
+  const rows = (S.ph.rows || []).map(r => ({...r, v: N(r.v)}));
+  const cryPos = rows.filter(r => CRYPTO_CLS.includes(r.cls)).reduce((t, r) => t + r.v, 0), cryWal = V ? Math.max(0, V.cryB - cryPos) : 0;
+  if (cryWal > 1) rows.push({t: 'Cripto', nome: 'Carteiras e corretoras de cripto', cls: 'cripto', v: cryWal, o: null});
+  const tot = rows.reduce((t, r) => t + r.v, 0); if (!tot) return '<div class="panel"><h3 style="margin-top:0">Saúde da carteira</h3><p class="faint">Sem posições com valor para avaliar. Lance compras em Investimentos.</p></div>';
+  const graded = rows.filter(r => r.o != null), gv = graded.reduce((t, r) => t + r.v, 0), wavg = k => { const xs = rows.filter(r => r[k] != null); const w = xs.reduce((t, r) => t + r.v, 0); return w ? xs.reduce((t, r) => t + r[k] * r.v, 0) / w : null; };
+  const score = wavg('o'), top = rows.slice().sort((a, b) => b.v - a.v)[0], topW = top.v / tot * 100, cryW = rows.filter(r => r.cls === 'cripto' || CRYPTO_CLS.includes(r.cls)).reduce((t, r) => t + r.v, 0) / tot * 100;
+  const inc = rows.reduce((t, r) => t + (r.dy ? r.v * N(r.dy) / 100 : 0), 0), feeW = (() => { const xs = rows.filter(r => r.fee != null); const w = xs.reduce((t, r) => t + r.v, 0); return w ? xs.reduce((t, r) => t + N(r.fee) * r.v, 0) / w : null; })();
+  const hhi = rows.reduce((t, r) => t + Math.pow(r.v / tot, 2), 0), nEff = hhi ? 1 / hhi : 0;
+  const pts = [];
+  pts.push(topW > 50 ? ['c', `A maior posição (${esc(top.t)}) é ${fmtN(topW, 0)}% da carteira: um tropeço nela pesa muito.`] : topW > 25 ? ['b', `A maior posição (${esc(top.t)}) é ${fmtN(topW, 0)}% da carteira.`] : ['a', `Nenhuma posição passa de ${fmtN(topW, 0)}% da carteira.`]);
+  if (cryW > 0) pts.push([cryW > 30 ? 'c' : 'b', `Cripto é ${fmtN(cryW, 0)}% do investido (sem nota: não tem balanço nem setor para comparar).`]);
+  if (gv < tot * .999) pts.push(['b', `${fmtN(gv / tot * 100, 0)}% do valor tem nota; o resto é cripto, DeFi ou ativo fora da cobertura.`]);
+  const drop = graded.filter(r => r.o7 != null && r.o - r.o7 <= -10); drop.forEach(r => pts.push(['c', `A nota de ${esc(r.t)} caiu de ${r.o7} para ${r.o} em uma semana.`]));
+  graded.filter(r => r.o < 32).forEach(r => pts.push(['c', `${esc(r.t)} está entre os mais fracos do grupo (${fgLetter(r.o)}).`]));
+  const kpi = (l, v, s) => `<div class="ph-k"><span class="faint">${l}</span><b>${v}</b>${s ? `<span class="faint">${s}</span>` : ''}</div>`;
+  const tbl = rows.sort((a, b) => b.v - a.v).map(r => { const facts = r.kind === 'etf' ? FG_ETF : r.kind ? FG_STOCK : [];
+    return `<tr${r.sym ? ` data-act="analyze" data-s="${esc(r.sym)}" style="cursor:pointer"` : ''}><td><b>${esc(r.t)}</b> <span class="faint">${esc((r.nome || '').slice(0, 30))}</span></td><td class="r num">${fmtN(r.v / tot * 100, 1)}%</td><td class="r num">${brl0(r.v)}</td><td class="r">${fgBadge(r.o)}</td><td class="ph-f">${facts.map(f => `<span title="${FG_FACT[f][0]}">${fgBadge(r[f])}</span>`).join('') || '<span class="faint">sem nota</span>'}</td><td class="r num">${r.dy ? fmtN(N(r.dy), 1) + '%' : '—'}</td><td class="r num">${r.fee != null ? fmtN(N(r.fee), 2) + '%' : '—'}</td></tr>`; }).join('');
+  return `<div class="panel ph"><div class="panel-h" style="margin:0 0 10px"><h3 style="margin:0">Saúde da carteira</h3><span class="sub">notas das suas posições, ponderadas pelo valor</span></div>
+    <div class="ph-top">${fgBadge(score, true)}<div class="ph-ks">${kpi('Nota média', score == null ? '—' : fmtN(score, 0) + '/100', 'dos ativos com nota')}${kpi('Renda estimada', brl0(inc), 'por ano, pelo DY de hoje')}${kpi('Taxa média dos fundos', feeW == null ? '—' : fmtN(feeW, 2) + '% ao ano', feeW == null ? '' : '≈ ' + brl0(feeW / 100 * rows.filter(r => r.fee != null).reduce((t, r) => t + r.v, 0)) + ' por ano')}${kpi('Diversificação', fmtN(nEff, 1), 'posições "efetivas"')}</div></div>
+    <ul class="ph-pts">${pts.map(([t, x]) => `<li class="ph-${t}">${x}</li>`).join('')}</ul>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Ativo</th><th class="r">Peso</th><th class="r">Valor</th><th class="r">Nota</th><th>Fatores</th><th class="r">DY</th><th class="r">Taxa</th></tr></thead><tbody>${tbl}</tbody></table></div>
+    <p class="faint ft-note">Notas contra o mesmo setor (ações) ou contra os ETFs do mesmo mercado. Fatores das ações: Valor, Crescimento, Rentabilidade, Momento, Revisões; dos ETFs: Momento, Custos, Dividendos, Risco, Liquidez. ETFs de acumulação não distribuem: a renda fica no preço. "Posições efetivas" = em quantas partes iguais a carteira equivale (1 ÷ soma dos pesos ao quadrado). Calculado no seu banco de dados; nada vai para IA. Não é recomendação.</p></div>`;
+}
+const _vInvestV942 = vInvest;
+vInvest = function () {
+  const h = _vInvestV942.apply(this, arguments), a = h.indexOf('<section class="pots">');
+  if (a < 0) return h + phPanel();
+  const b = h.indexOf('</section>', a); return b < 0 ? h + phPanel() : h.slice(0, b + 10) + phPanel() + h.slice(b + 10);
+};
+</script>
+<style>
+.ev-m line{stroke:var(--ink-3);stroke-dasharray:2 3;opacity:.7}.ev-m circle{stroke:var(--surface);stroke-width:2}.ev-m text{font-size:9px;font-weight:800;fill:#fff;pointer-events:none}
+.ev-R circle{fill:#4F86C6}.ev-F circle{fill:#D59A3A}.ev-m{cursor:help}
+.ev-k{display:inline-block;padding:1px 7px;border-radius:6px;font-size:.72rem;font-weight:700}.ev-k.ev-R{background:color-mix(in srgb,#4F86C6 20%,transparent);color:#7DA9DC}.ev-k.ev-F{background:color-mix(in srgb,#D59A3A 20%,transparent);color:#E2AE57}
+.ev-list{margin-top:10px}.ev-list summary{cursor:pointer;font-weight:650;font-size:.86rem}.ev-list .tbl{font-size:.8rem}.ev-note{font-size:.74rem;margin:6px 0 0}
+.er{margin-top:16px}.er-next{display:flex;flex-wrap:wrap;gap:22px;margin:4px 0 10px}.er-next>div{display:flex;flex-direction:column;gap:2px}.er-next b{font-size:1.05rem}
+.er-bar{display:inline-block;width:110px;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden;vertical-align:middle}.er-bar i{display:block;height:100%}.er-bar i.up{background:var(--pos)}.er-bar i.dn{background:var(--neg)}
+.ec{display:flex;flex-direction:column;gap:6px}.ec-day{display:grid;grid-template-columns:56px 1fr;gap:10px;align-items:start;padding:6px 0;border-bottom:1px solid var(--line)}
+.ec-d{display:flex;flex-direction:column;align-items:center;line-height:1.1}.ec-d b{font-size:1.2rem}.ec-d span{font-size:.7rem;color:var(--ink-3)}
+.ec-items{display:flex;flex-wrap:wrap;gap:6px}.ec-it{display:inline-flex;gap:6px;align-items:center;padding:4px 9px;border-radius:9px;border:1px solid var(--line);background:var(--surface);font-size:.78rem;cursor:pointer;color:inherit}
+.ec-it:hover{border-color:var(--s1)}.ec-it.mine{border-color:color-mix(in srgb,var(--s1) 70%,transparent);background:color-mix(in srgb,var(--s1) 10%,var(--surface))}.ec-it span{color:var(--ink-3)}.ec-it i{color:var(--ink-3);font-style:normal}
+.ph-top{display:flex;gap:16px;align-items:center;margin-bottom:10px}.ph-ks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;flex:1}.ph-k{display:flex;flex-direction:column;gap:2px}.ph-k b{font-size:1.1rem}.ph-k .faint{font-size:.74rem}
+.ph-pts{margin:0 0 10px;padding-left:18px;font-size:.84rem}.ph-pts li{margin:3px 0}.ph-pts .ph-a::marker{color:var(--pos)}.ph-pts .ph-b::marker{color:#5FA8D3}.ph-pts .ph-c::marker{color:#D59A3A}
+.ph-f{display:flex;gap:3px}.ph .fgb{min-width:26px;height:21px;font-size:.7rem}.ph .fgb.big{min-width:64px;height:58px;font-size:1.6rem}
+@media (max-width:760px){.ph-ks{grid-template-columns:repeat(2,minmax(0,1fr))}.ph-top{align-items:flex-start}}
+</style>
