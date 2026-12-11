@@ -12017,15 +12017,19 @@ function hbAll() {
   const m0 = hoje.slice(0, 7), month = all.reduce((s, h) => s + C[h.id].days.filter(d => d.d.slice(0, 7) === m0).reduce((a, d) => a + d.val, 0), 0);
   return {H, hoje, act, all, C, earned, paid, saldo: earned - paid, month};
 }
+/* quais vezes do dia foram feitas: registros novos guardam as marcas; antigos valem as primeiras n vezes */
+function hbMarks(l) { if (!l) return []; if (Array.isArray(l.m)) return l.m.map(Number); return [...Array(Math.max(0, N(l.n)))].map((_, i) => i + 1); }
+function hbLog(hid, d) { return (S.hb?.logs || []).find(x => x.h === hid && String(x.d).slice(0, 10) === d); }
+function hbSlots(h) { return h.slots && h.slots.length === h.per_day ? h.slots : [...Array(h.per_day)].map((_, i) => h.per_day === 1 ? 'Feito' : `${i + 1}ª vez`); }
 const HB_ST = {ok: ['Completo', 'var(--pos)'], parc: ['Incompleto', '#F2A33A'], nao: ['Não fez', 'var(--neg)'], sem: ['Sem registro', 'var(--line)'], pend: ['Hoje: falta marcar', 'transparent']};
 function hbTodayCard(h, c) {
-  const t = c.today, n = t.n || 0, slots = h.slots && h.slots.length === h.per_day ? h.slots : [...Array(h.per_day)].map((_, i) => h.per_day === 1 ? 'Feito' : `${i + 1}ª vez`);
+  const t = c.today, n = t.n || 0, slots = hbSlots(h), mk = hbMarks(hbLog(h.id, today()));
   const val = h.kind === 'evitar' ? `vale ${hbMoney(c.unitNow)} por dia` : `vale ${hbMoney(c.unitNow)} por vez`;
   const nextTxt = c.next ? `Faltam ${c.next - c.cur} ${c.next - c.cur === 1 ? 'dia' : 'dias'} para ${c.next} seguidos: aí cada ${h.kind === 'evitar' ? 'dia' : 'vez'} passa a valer ${hbMoney(c.unitNext)}.` : 'Você passou de todos os marcos: o valor máximo está valendo.';
   const pct = c.next ? Math.min(100, c.cur / c.next * 100) : 100;
   const btns = h.kind === 'evitar'
     ? `<div class="hb-btns"><button type="button" class="hb-b ${t.st === 'ok' ? 'on ok' : ''}" data-hb-log="${h.id}" data-hb-v="ok">${ic('check', 16)} Hoje eu consegui</button><button type="button" class="hb-b ${t.st === 'nao' ? 'on nao' : ''}" data-hb-log="${h.id}" data-hb-v="relapse">Tive uma recaída</button></div>`
-    : `<div class="hb-btns">${slots.map((s, i) => `<button type="button" class="hb-b ${n > i ? 'on ok' : ''}" data-hb-log="${h.id}" data-hb-v="${i + 1}" aria-pressed="${n > i}">${n > i ? ic('check', 16) : ''} ${esc(s)}</button>`).join('')}</div>`;
+    : `<div class="hb-btns">${slots.map((s, i) => { const on = mk.includes(i + 1); return `<button type="button" class="hb-b ${on ? 'on ok' : ''}" data-hb-log="${h.id}" data-hb-v="${i + 1}" aria-pressed="${on}">${on ? ic('check', 16) : ''} ${esc(s)}</button>`; }).join('')}</div>`;
   const falta = h.kind === 'fazer' && t.st === 'parc' ? h.per_day - (t.n || 0) : 0;
   const msg = falta && c.cur ? `<p class="hb-kind">Falta${falta > 1 ? 'm' : ''} ${falta} para fechar o dia e manter a sequência de ${c.cur} ${c.cur === 1 ? 'dia' : 'dias'}.</p>` : t.st === 'nao' && h.kind === 'evitar' ? `<p class="hb-kind">Recaída registrada. A sequência recomeça amanhã, e o que você já juntou continua no cofrinho.</p>` : '';
   return `<div class="hb-card st-${t.st}"><div class="hb-ch"><div><h3>${esc(h.name)}</h3><span class="faint">${val}${h.bonus > 0 ? ` · +${hbMoney(h.bonus)} a cada marco` : ''}</span>${typeof hbRankChip === 'function' ? `<div>${hbRankChip(h, c)}</div>` : ''}</div>
@@ -12041,8 +12045,19 @@ function hbMonth(h, c) {
   for (let k = 1; k <= nd; k++) { const ds = `${m}-${String(k).padStart(2, '0')}`, x = D[ds], st = ds > hoje ? 'fut' : x ? x.st : 'antes';
     const tip = x ? `${HB_ST[x.st]?.[0] || ''}${h.kind === 'fazer' && x.n ? ` (${x.n}/${h.per_day})` : ''} · ganhou ${hbMoney(x.val)}${x.streak ? ` · sequência ${x.streak}` : ''}` : ds > hoje ? 'Ainda não chegou' : 'Antes de começar';
     const can = ds <= hoje && ds >= hbAdd(hoje, -31);
-    cells += `<button type="button" class="hb-d s-${st}" ${can ? `data-hb-day="${ds}" data-hb-h="${h.id}"` : 'disabled'} title="${esc(dm(ds) + ': ' + tip)}" aria-label="${esc(dm(ds) + ': ' + tip)}">${k}</button>`; }
-  return `<div class="hb-cal"><div class="hb-wk">${['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map(w => `<span>${w}</span>`).join('')}</div><div class="hb-grid">${cells}</div></div>`;
+    const sel = S.hbUi.edit && S.hbUi.edit.h === h.id && S.hbUi.edit.d === ds ? ' sel' : '';
+    cells += `<button type="button" class="hb-d s-${st}${sel}" ${can ? `data-hb-day="${ds}" data-hb-h="${h.id}"` : 'disabled'} title="${esc(dm(ds) + ': ' + tip)}" aria-label="${esc(dm(ds) + ': ' + tip)}">${k}</button>`; }
+  return `<div class="hb-cal"><div class="hb-wk">${['S', 'T', 'Q', 'Q', 'S', 'S', 'D'].map(w => `<span>${w}</span>`).join('')}</div><div class="hb-grid">${cells}</div>${hbDayEditor(h)}<p class="faint hb-calhint">Toque num dia para corrigir (até 31 dias atrás).</p></div>`;
+}
+function hbDayEditor(h) {
+  const ed = S.hbUi.edit; if (!ed || ed.h !== h.id) return '';
+  const l = hbLog(h.id, ed.d), dt = new Date(ed.d + 'T12:00'), title = dt.toLocaleDateString('pt-BR', {weekday: 'long', day: '2-digit', month: '2-digit'});
+  let body;
+  if (h.kind === 'evitar') { const st = !l ? 'sem' : l.r ? 'nao' : 'ok';
+    body = `<div class="hb-btns"><button type="button" class="hb-b ${st === 'ok' ? 'on ok' : ''}" data-hb-de="ok">${ic('check', 16)} Consegui</button><button type="button" class="hb-b ${st === 'nao' ? 'on nao' : ''}" data-hb-de="nao">Tive uma recaída</button><button type="button" class="hb-b ${st === 'sem' ? 'on' : ''}" data-hb-de="sem">Sem registro</button></div>`; }
+  else { const mk = hbMarks(l);
+    body = `<div class="hb-btns">${hbSlots(h).map((s, i) => { const on = mk.includes(i + 1); return `<button type="button" class="hb-b ${on ? 'on ok' : ''}" data-hb-dm="${i + 1}" aria-pressed="${on}">${on ? ic('check', 16) : ''} ${esc(s)}</button>`; }).join('')}</div><p class="faint" style="font-size:.76rem;margin:6px 0 0">${mk.length} de ${h.per_day} marcadas. Toque em cada horário para marcar ou desmarcar.</p>`; }
+  return `<div class="hb-ded"><div class="hb-dedh"><b style="text-transform:capitalize">${esc(title)}</b><button type="button" class="icon-btn" data-hb-edclose aria-label="Fechar">${ic('x')}</button></div>${body}</div>`;
 }
 function hbForm(h) {
   const x = h || {name: '', kind: 'fazer', per_day: 1, value: 1, bonus: 0.5, milestones: [7, 14, 30, 60, 90], slots: [], discreet: false, active: true};
@@ -12110,13 +12125,15 @@ document.addEventListener('click', e => {
   if ((b = g('[data-hb-log]'))) { const h = (S.hb.habits || []).find(x => x.id === b.dataset.hbLog), c = hbCalc(h, S.hb.logs || [], today()), v = b.dataset.hbV, n = c.today.n || 0;
     if (h.kind === 'evitar') { const cur = c.today.st; if (v === 'ok') hbAct('habit_log', cur === 'ok' ? {habit_id: h.id, day: today(), clear: true} : {habit_id: h.id, day: today(), done: 1, relapse: false}, cur === 'ok' ? null : `Mais um dia! +${hbMoney(c.unitNow)} no cofrinho.`);
       else hbAct('habit_log', cur === 'nao' ? {habit_id: h.id, day: today(), clear: true} : {habit_id: h.id, day: today(), done: 0, relapse: true}); }
-    else { const k = +v, nn = n >= k ? k - 1 : k; hbAct('habit_log', nn ? {habit_id: h.id, day: today(), done: nn} : {habit_id: h.id, day: today(), clear: true}, nn > n ? `+${hbMoney((nn - n) * c.unitNow)} no cofrinho.` : null); }
+    else { const k = +v, mk = hbMarks(hbLog(h.id, today())), add = !mk.includes(k), nm = add ? [...mk, k] : mk.filter(x => x !== k);
+      hbAct('habit_log', {habit_id: h.id, day: today(), marks: nm}, add ? `+${hbMoney(c.unitNow)} no cofrinho.` : null); }
     return; }
-  if ((b = g('[data-hb-day]'))) { const h = (S.hb.habits || []).find(x => x.id === b.dataset.hbH), d = b.dataset.hbDay, l = (S.hb.logs || []).find(x => x.h === h.id && String(x.d).slice(0, 10) === d);
-    // percorre os estados: fazer 0→1→…→vezes→sem registro; evitar: consegui → recaída → sem registro
-    if (h.kind === 'evitar') { const st = !l ? 'sem' : l.r ? 'nao' : 'ok'; hbAct('habit_log', st === 'sem' ? {habit_id: h.id, day: d, done: 1} : st === 'ok' ? {habit_id: h.id, day: d, done: 0, relapse: true} : {habit_id: h.id, day: d, clear: true}); }
-    else { const n = l ? N(l.n) : -1; hbAct('habit_log', n >= h.per_day ? {habit_id: h.id, day: d, clear: true} : {habit_id: h.id, day: d, done: n + 1}); }
-    return; }
+  if ((b = g('[data-hb-day]'))) { const ed = S.hbUi.edit; S.hbUi.edit = ed && ed.h === b.dataset.hbH && ed.d === b.dataset.hbDay ? null : {h: b.dataset.hbH, d: b.dataset.hbDay}; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if (g('[data-hb-edclose]')) { S.hbUi.edit = null; const y = window.scrollY; render(); window.scrollTo(0, y); return; }
+  if ((b = g('[data-hb-dm]'))) { const ed = S.hbUi.edit, h = (S.hb.habits || []).find(x => x.id === ed.h), k = +b.dataset.hbDm, mk = hbMarks(hbLog(h.id, ed.d)), nm = mk.includes(k) ? mk.filter(x => x !== k) : [...mk, k];
+    hbAct('habit_log', {habit_id: h.id, day: ed.d, marks: nm}); return; }
+  if ((b = g('[data-hb-de]'))) { const ed = S.hbUi.edit, v = b.dataset.hbDe;
+    hbAct('habit_log', v === 'ok' ? {habit_id: ed.h, day: ed.d, done: 1, relapse: false} : v === 'nao' ? {habit_id: ed.h, day: ed.d, done: 0, relapse: true} : {habit_id: ed.h, day: ed.d, clear: true}); return; }
   if ((b = g('[data-hb-mon]'))) { const m = S.hbUi.month || today().slice(0, 7), x = new Date(m + '-01T12:00'); x.setMonth(x.getMonth() + +b.dataset.hbMon); S.hbUi.month = iso(x).slice(0, 7); render(); return; }
   if (g('[data-hb-payopen]')) { S.hbUi.payout = true; render(); return; }
   if (g('[data-hb-paycancel]')) { S.hbUi.payout = false; render(); return; }
@@ -12164,6 +12181,7 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 .hb-strip{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}.hb-pigmini,.hb-pill{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--surface);color:var(--ink);text-decoration:none;font-size:.82rem}
 .hb-pigmini{background:color-mix(in srgb,var(--pos) 14%,var(--surface))}.hb-pigmini span{color:var(--ink-3)}.hb-pill span{color:var(--ink-3)}.hb-pill em{font-style:normal;color:var(--brl);display:flex;align-items:center;gap:2px}
 .hb-pill.st-ok{border-color:var(--pos)}.hb-pill.st-parc{border-color:#F2A33A}.hb-pill.st-nao{border-color:var(--neg)}.hb-pigmini:hover,.hb-pill:hover{border-color:var(--accent)}
+.hb-ded{margin-top:10px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2)}.hb-dedh{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.hb-d.sel{outline:2px solid var(--ink);outline-offset:1px}.hb-calhint{font-size:.72rem;margin:6px 0 0}
 </style>`);
 </script>
 <script>
@@ -13328,3 +13346,242 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 @media (prefers-reduced-motion:reduce){.mm-sheet{animation:none}}
 </style>`);
 </script>
+<script>
+/* ================= v9.39: tabela de balanços (estilo Dolarame, Fundamentei, Seeking Alpha) =================
+   Na página da empresa, seção "Balanços": uma linha por ano (ou trimestre) e colunas em grupos coloridos:
+   Resultado, Balanço, Caixa, Acionista e Valuation. Filtros de período, colunas (Geral, Completo, Minhas colunas), ordem,
+   milhões ou bilhões, linhas de crescimento ao ano e média, CSV e aba de gráficos.
+   Dados: fin_history (SEC e CVM) pela ação fin_table, com preço mensal só ajustado por desdobramento para DY, P/L e P/VP.
+   LPA, dividendo por ação e ações ajustados por desdobramento (detectado pelo salto no número de ações). */
+IP.download = IP.download || '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>';
+S.ft = S.ft || {per: 'A', from: null, to: null, preset: 'geral', tab: 'tabela', desc: false, big: false, cfg: false};
+S.ftData = S.ftData || {};
+const FT_GROUPS = {res: ['Resultado', '#3FA672'], bal: ['Balanço', '#D06A6A'], cx: ['Caixa', '#4F86C6'], ac: ['Acionista', '#9A72D6'], val: ['Valuation', '#D59A3A']};
+// [chave, rótulo, grupo, tipo (m = dinheiro em milhões, p = %, x = múltiplo, u = valor por ação), explicação]
+const FT_COLS = [
+  ['rev', 'Receita líq.', 'res', 'm', 'Receita líquida do período.'],
+  ['ebitda', 'EBITDA', 'res', 'm', 'Lucro operacional (EBIT) mais depreciação e amortização.'],
+  ['ebit', 'EBIT', 'res', 'm', 'Lucro operacional, antes de juros e impostos.'],
+  ['dep', 'D&A', 'res', 'm', 'Depreciação e amortização.'],
+  ['ni', 'Lucro líq.', 'res', 'm', 'Lucro líquido atribuído aos acionistas.'],
+  ['mebitda', 'Mrg. EBITDA', 'res', 'p', 'EBITDA ÷ receita.'],
+  ['mrg', 'Mrg. líq.', 'res', 'p', 'Lucro líquido ÷ receita.'],
+  ['eps', 'LPA', 'res', 'u', 'Lucro por ação diluído, ajustado por desdobramentos.'],
+  ['eq', 'Patrimônio', 'bal', 'm', 'Patrimônio líquido no fim do período.'],
+  ['roe', 'ROE', 'bal', 'p', 'Lucro líquido (12 meses) ÷ patrimônio líquido.'],
+  ['cash', 'Caixa', 'bal', 'm', 'Caixa e aplicações de curto prazo.'],
+  ['debt', 'Dívida', 'bal', 'm', 'Empréstimos e financiamentos.'],
+  ['nd', 'Dív. líq.', 'bal', 'm', 'Dívida menos caixa. Negativa = mais caixa que dívida.'],
+  ['ndE', 'DL/EBITDA', 'bal', 'x', 'Quantos anos de EBITDA pagariam a dívida líquida. Até 1 é folgado; acima de 3 pede atenção.'],
+  ['ocf', 'FCO', 'cx', 'm', 'Fluxo de caixa das operações.'],
+  ['capex', 'Capex', 'cx', 'm', 'Investimento em imobilizado e intangível (saída de caixa).'],
+  ['fcl', 'FCL', 'cx', 'm', 'Fluxo de caixa livre: FCO menos capex.'],
+  ['bb', 'Recompra', 'cx', 'm', 'Recompra de ações (saída de caixa).'],
+  ['div', 'Dividendos', 'ac', 'm', 'Dividendos e JCP pagos no período (saída de caixa).'],
+  ['payout', 'Payout', 'ac', 'p', 'Dividendos pagos ÷ lucro líquido.'],
+  ['dy', 'DY', 'ac', 'p', 'Dividendo por ação ÷ preço no fim do período.'],
+  ['ret', 'Retorno ao acionista', 'ac', 'p', '(Dividendos + recompras) ÷ valor de mercado no fim do período.'],
+  ['px', 'Preço', 'val', 'u', 'Cotação no fim do período (ajustada só por desdobramento).'],
+  ['pl', 'P/L', 'val', 'x', 'Preço ÷ lucro por ação (12 meses).'],
+  ['pvp', 'P/VP', 'val', 'x', 'Preço ÷ patrimônio por ação.'],
+  ['mcap', 'Valor de mercado', 'val', 'm', 'Preço × ações no fim do período.']
+];
+const FT_PRESETS = {
+  geral: ['rev', 'ebitda', 'ni', 'mrg', 'eps', 'eq', 'roe', 'nd', 'ndE', 'ocf', 'capex', 'fcl', 'bb', 'div', 'payout', 'dy'],
+  completo: FT_COLS.map(c => c[0]),
+  valuation: ['rev', 'ni', 'eps', 'px', 'pl', 'pvp', 'mcap', 'dy', 'ret', 'roe', 'ndE']
+};
+function ftMine() { try { const v = JSON.parse(localStorage.getItem('wsf-ft-cols') || 'null'); return Array.isArray(v) && v.length ? v : null; } catch (e) { return null; } }
+function ftColsNow() { const k = S.ft.preset === 'meu' ? (ftMine() || FT_PRESETS.geral) : (FT_PRESETS[S.ft.preset] || FT_PRESETS.geral); return FT_COLS.filter(c => k.includes(c[0])); }
+async function ftLoad(sym, per) {
+  const key = sym + '|' + per; if (S.ftData[key] && !S.ftData[key].err) return S.ftData[key];
+  S.ftData[key] = {loading: true};
+  try { S.ftData[key] = await DB.action('fin_table', {symbol: sym, period: per}); } catch (e) { S.ftData[key] = {err: friendly(e)}; }
+  return S.ftData[key];
+}
+/* fator de desdobramento: salto no número de ações com o LPA caindo na mesma proporção */
+function ftSplits(rows) {
+  const K = [2, 3, 4, 5, 6, 7, 8, 10, 15, 20, 25, 30, 40, 50, 100], f = rows.map(() => 1);
+  for (let i = rows.length - 2; i >= 0; i--) {
+    const a = rows[i], b = rows[i + 1]; let k = 1;
+    if (N(a.sh) > 0 && N(b.sh) > 0) { const r = N(b.sh) / N(a.sh); const kk = K.find(x => Math.abs(r / x - 1) < .15);
+      if (kk && r >= 1.7) { const er = N(a.eps) && N(b.eps) ? N(a.eps) / N(b.eps) : kk; if (er > 0 && er >= kk * .35 && er <= kk * 2.8) k = kk; } }
+    f[i] = f[i + 1] * k;
+  }
+  return f;
+}
+function ftPxAt(px, d) { let best = null; for (const p of px || []) { if (p[0] <= d) best = p; else break; } if (!best) return null; return (Date.parse(d) - Date.parse(best[0])) / 864e5 <= 75 ? N(best[1]) : null; }
+/* monta as linhas: soma 4º trimestre quando falta (ano − 3 trimestres), indicadores e ajustes */
+function ftBuild(sym, per) {
+  const A = S.ftData[sym + '|A'], Q = per === 'Q' ? S.ftData[sym + '|Q'] : null, D0 = per === 'Q' ? Q : A;
+  if (!D0 || D0.loading || D0.err) return null;
+  let rows = (D0.rows || []).map(r => ({...r}));
+  const FLOW = ['rev', 'ni', 'ebit', 'dep', 'ocf', 'capex', 'div', 'bb', 'eps', 'dps'];
+  if (per === 'Q' && A && A.rows) {
+    for (const a of A.rows) { const end = a.pe, start = hbAdd(end, -360);
+      if (rows.some(r => Math.abs(Date.parse(r.pe) - Date.parse(end)) < 20 * 864e5)) continue;
+      const q3 = rows.filter(r => r.pe > start && r.pe < end);
+      if (q3.length !== 3) continue;
+      const q4 = {...a, pe: end, derived: true};
+      FLOW.forEach(k => { const s = q3.reduce((t, r) => t + (r[k] == null ? NaN : N(r[k])), 0); q4[k] = a[k] != null && isFinite(s) ? N(a[k]) - s : null; });
+      rows.push(q4);
+    }
+    rows.sort((x, y) => x.pe < y.pe ? -1 : 1);
+  }
+  const f = ftSplits(rows), px = D0.px || A?.px || [];
+  const out = rows.map((r, i) => {
+    const k = f[i], sh = N(r.sh) ? N(r.sh) * k : null, eps = r.eps != null ? N(r.eps) / k : null, dps = r.dps != null ? N(r.dps) / k : null;
+    const rev = r.rev != null ? N(r.rev) : null, ni = r.ni != null ? N(r.ni) : null, ebit = r.ebit != null ? N(r.ebit) : null, dep = r.dep != null ? N(r.dep) : null;
+    const ebitda = ebit != null ? ebit + (dep || 0) : null, cash = r.cash != null ? N(r.cash) : null, debt = r.debt != null ? N(r.debt) : null;
+    const ocf = r.ocf != null ? N(r.ocf) : null, capex = r.capex != null ? Math.abs(N(r.capex)) : null, div = r.div != null ? Math.abs(N(r.div)) : null, bb = r.bb != null ? Math.abs(N(r.bb)) : null;
+    return {pe: r.pe, derived: r.derived, split: k > 1 ? k : null, rev, ni, ebit, dep, ebitda, eq: r.eq != null ? N(r.eq) : null, cash, debt, ocf, capex, div, bb, eps, dps, sh, px: ftPxAt(px, r.pe)};
+  });
+  // indicadores (no trimestral, lucro, EBITDA, LPA e dividendos dos 12 meses para ROE, DL/EBITDA, P/L e DY)
+  out.forEach((r, i) => {
+    const win = per === 'Q' ? out.slice(Math.max(0, i - 3), i + 1) : [r], full = win.length === (per === 'Q' ? 4 : 1);
+    const ttm = k => full && win.every(x => x[k] != null) ? win.reduce((t, x) => t + x[k], 0) : null;
+    const niT = ttm('ni'), ebT = ttm('ebitda'), epsT = ttm('eps'), dpsT = ttm('dps'), divT = ttm('div'), bbT = ttm('bb');
+    r.mebitda = r.rev && r.ebitda != null ? r.ebitda / r.rev * 100 : null;
+    r.mrg = r.rev && r.ni != null ? r.ni / r.rev * 100 : null;
+    r.roe = r.eq > 0 && niT != null ? niT / r.eq * 100 : null;
+    r.nd = r.debt != null || r.cash != null ? (r.debt || 0) - (r.cash || 0) : null;
+    r.ndE = ebT > 0 && r.nd != null ? r.nd / ebT : null;
+    r.fcl = r.ocf != null ? r.ocf - (r.capex || 0) : null;
+    r.payout = niT > 0 && divT != null ? divT / niT * 100 : null;
+    r.mcap = r.px && r.sh ? r.px * r.sh : null;
+    r.dy = r.px && dpsT != null && dpsT > 0 ? dpsT / r.px * 100 : r.mcap && divT != null ? divT / r.mcap * 100 : null;
+    r.ret = r.mcap && (divT != null || bbT != null) ? ((divT || 0) + (bbT || 0)) / r.mcap * 100 : null;
+    r.pl = r.px && epsT > 0 ? r.px / epsT : null;
+    r.pvp = r.px && r.sh && r.eq > 0 ? r.px / (r.eq / r.sh) : null;
+    r.capexS = r.capex != null ? -r.capex : null; r.bbS = r.bb != null ? -r.bb : null; r.divS = r.div != null ? -r.div : null;
+  });
+  return {rows: out, moeda: D0.moeda || A?.moeda || (isBR(sym) ? 'BRL' : 'USD'), src: (D0.rows || [])[0]?.src || ''};
+}
+const FT_SHOWNEG = {capex: 'capexS', bb: 'bbS', div: 'divS'};
+function ftCell(c, r, cur, big) {
+  const [k, , , t] = c, v = r[FT_SHOWNEG[k] || k];
+  if (v == null || !isFinite(v)) return `<td class="r faint">—</td>`;
+  let txt, cls = '';
+  if (t === 'm') { const d = big ? 1e9 : 1e6, x = v / d, z = Math.abs(x) < (big ? .005 : .5); txt = z ? '0' : fmtN(x, big ? 2 : 0); cls = !z && v < 0 ? 'neg' : ''; }
+  else if (t === 'p') { txt = fmtN(v, Math.abs(v) >= 100 ? 0 : 1) + '%'; cls = v < 0 ? 'neg' : (k === 'roe' || k === 'mrg' || k === 'mebitda') ? 'pos' : ''; }
+  else if (t === 'x') { txt = fmtN(v, 2); if (k === 'ndE') cls = v <= 1 ? 'ft-ok' : v <= 3 ? 'ft-mid' : 'ft-bad'; if (v < 0 && k !== 'ndE') cls = 'neg'; }
+  else { txt = fmtN(v, Math.abs(v) >= 100 ? 0 : 2); cls = v < 0 ? 'neg' : ''; }
+  if (k === 'fcl' && v > 0) cls = 'pos';
+  return `<td class="r num ${cls}">${txt}</td>`;
+}
+function ftLabel(r, per) { const d = new Date(r.pe + 'T12:00'); return per === 'Q' ? `${MES3[d.getMonth()]}/${String(d.getFullYear()).slice(2)}` : `${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; }
+function ftSection(sym, kind, cur) {
+  if (kind === 'fii' || kind === 'etf') return '';
+  const per = S.ft.per;
+  if (!S.ftData[sym + '|A']) setTimeout(() => ftLoad(sym, 'A').then(cpRR), 0);
+  if (per === 'Q' && !S.ftData[sym + '|Q']) setTimeout(() => ftLoad(sym, 'Q').then(cpRR), 0);
+  const B = ftBuild(sym, per), ccy = B ? ({BRL: 'R$', USD: 'US$', CAD: 'C$', EUR: '€', GBP: '£'}[B.moeda] || B.moeda) : (isBR(sym) ? 'R$' : 'US$');
+  const head = `<div class="ft-bar">
+      <div class="seg" role="group" aria-label="Período">${[['A', 'Anual'], ['Q', 'Trimestral']].map(([k, l]) => `<button type="button" data-ft-per="${k}" aria-pressed="${per === k}">${l}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Colunas">${[['geral', 'Geral'], ['completo', 'Completo'], ['valuation', 'Valuation'], ['meu', 'Minhas colunas']].map(([k, l]) => `<button type="button" data-ft-preset="${k}" aria-pressed="${S.ft.preset === k}">${l}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Visão">${[['tabela', 'Tabela'], ['graficos', 'Gráficos']].map(([k, l]) => `<button type="button" data-ft-tab="${k}" aria-pressed="${S.ft.tab === k}">${l}</button>`).join('')}</div>
+      <span class="ft-sp"></span>
+      <button type="button" class="btn ghost sm" data-ft-cfg aria-pressed="${S.ft.cfg}">${ic('gear', 14)} Colunas</button>
+      <button type="button" class="btn ghost sm" data-ft-csv>${ic('download', 14)} CSV</button></div>`;
+  if (!B) { const D = S.ftData[sym + '|' + per]; return cpSec('balancos', 'Balanços', 'Ano a ano, como nas plataformas de análise.', D && D.err ? `<div class="banner">${ic('alert', 18)}<span>${esc(D.err)}</span></div>` : '<div class="skel" style="height:320px"></div>', ''); }
+  let rows = B.rows.filter(r => r.rev != null || r.ni != null);
+  if (!rows.length) return cpSec('balancos', 'Balanços', '', `<p class="faint">Sem balanços guardados para ${esc(sym)} ainda.</p>`);
+  const years = [...new Set(rows.map(r => r.pe.slice(0, 4)))].sort();
+  const yTo = S.ft.to && years.includes(S.ft.to) ? S.ft.to : years[years.length - 1];
+  const yFrom = S.ft.from && years.includes(S.ft.from) ? S.ft.from : years[Math.max(0, years.indexOf(yTo) - (per === 'Q' ? 2 : 9))];
+  rows = rows.filter(r => r.pe.slice(0, 4) >= yFrom && r.pe.slice(0, 4) <= yTo);
+  const cols = ftColsNow(), shown = S.ft.desc ? rows.slice().reverse() : rows;
+  const ctl2 = `<div class="ft-bar ft-bar2"><label>De <select class="inp" data-ft-from>${years.map(y => `<option ${y === yFrom ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+      <label>Até <select class="inp" data-ft-to>${years.map(y => `<option ${y === yTo ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+      <div class="seg" role="group" aria-label="Atalhos">${(per === 'Q' ? [['1', '1 ano'], ['3', '3 anos'], ['5', '5 anos']] : [['5', '5 anos'], ['10', '10 anos'], ['99', 'Tudo']]).map(([n, l]) => `<button type="button" data-ft-last="${n}">${l}</button>`).join('')}</div>
+      <label class="hb-chk"><input type="checkbox" data-ft-big ${S.ft.big ? 'checked' : ''}> Em bilhões</label>
+      <label class="hb-chk"><input type="checkbox" data-ft-desc ${S.ft.desc ? 'checked' : ''}> Mais recente primeiro</label></div>`;
+  const cfg = S.ft.cfg ? `<div class="ft-cfg">${Object.entries(FT_GROUPS).map(([g, [gl, gc]]) => `<div><b style="color:${gc}">${gl}</b>${FT_COLS.filter(c => c[2] === g).map(c => `<label class="hb-chk"><input type="checkbox" data-ft-col="${c[0]}" ${(ftMine() || FT_PRESETS[S.ft.preset] || FT_PRESETS.geral).includes(c[0]) ? 'checked' : ''}> ${esc(c[1])}</label>`).join('')}</div>`).join('')}<p class="faint" style="grid-column:1/-1;font-size:.74rem;margin:0">Marcar ou desmarcar liga "Minhas colunas" e fica guardado neste aparelho.</p></div>` : '';
+  const unit = `em ${S.ft.big ? 'bilhões' : 'milhões'} de ${ccy}, exceto valores por ação, % e múltiplos`;
+  let body;
+  if (S.ft.tab === 'graficos') body = ftCharts(rows, per, ccy);
+  else {
+    const grpRow = `<tr class="ft-grp"><th></th>${(() => { let h = '', g0 = null, n = 0; const push = () => { if (g0) h += `<th colspan="${n}" style="--g:${FT_GROUPS[g0][1]}">${FT_GROUPS[g0][0]}</th>`; }; cols.forEach(c => { if (c[2] !== g0) { push(); g0 = c[2]; n = 1; } else n++; }); push(); return h; })()}</tr>`;
+    const hdr = `<tr><th class="ft-y" data-ft-sortdate>${per === 'Q' ? 'Trimestre' : 'Ano'} ${S.ft.desc ? '↓' : '↑'}</th>${cols.map(c => `<th class="r" style="--g:${FT_GROUPS[c[2]][1]}" ${tipAttr(c[1], c[4], '')}>${esc(c[1])}</th>`).join('')}</tr>`;
+    const trs = shown.map(r => `<tr><td class="ft-y">${ftLabel(r, per)}${r.derived ? '<sup title="4º trimestre calculado: ano menos os três primeiros">*</sup>' : ''}${r.split ? `<sup title="Ajustado por desdobramento de ${r.split} para 1">d</sup>` : ''}</td>${cols.map(c => ftCell(c, r, ccy, S.ft.big)).join('')}</tr>`).join('');
+    // crescimento ao ano (primeiro → último) e média
+    const first = rows[0], last = rows[rows.length - 1], yrs = (Date.parse(last.pe) - Date.parse(first.pe)) / (365.25 * 864e5);
+    const cagr = k => { const a = first[k], b = last[k]; return yrs >= .9 && a > 0 && b > 0 ? (Math.pow(b / a, 1 / yrs) - 1) * 100 : null; };
+    const avg = k => { const v = rows.map(r => r[k]).filter(x => x != null && isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+    const gRow = `<tr class="ft-foot"><td class="ft-y">Cresc. ao ano</td>${cols.map(c => { if (c[3] !== 'm' && c[0] !== 'eps' && c[0] !== 'px') return '<td></td>'; const v = cagr(c[0]), neutral = ['capex', 'bb', 'div', 'debt', 'cash', 'nd'].includes(c[0]); return v == null ? '<td class="r faint">—</td>' : `<td class="r num ${neutral ? '' : v >= 0 ? 'pos' : 'neg'}">${pctS(v, 1)}</td>`; }).join('')}</tr>`;
+    const aRow = `<tr class="ft-foot"><td class="ft-y">Média</td>${cols.map(c => { if (c[3] !== 'p' && c[3] !== 'x') return '<td></td>'; const v = avg(c[0]); return v == null ? '<td class="r faint">—</td>' : `<td class="r num">${c[3] === 'p' ? fmtN(v, 1) + '%' : fmtN(v, 2)}</td>`; }).join('')}</tr>`;
+    body = `<div class="tbl-wrap ft-wrap"><table class="tbl ft-tbl"><thead>${grpRow}${hdr}</thead><tbody>${trs}</tbody><tfoot>${per === 'A' && rows.length > 1 ? gRow : ''}${aRow}</tfoot></table></div>`;
+  }
+  const notes = `<p class="faint ft-note">Fonte: ${B.src === 'CVM' ? 'CVM (DFP e ITR)' : 'SEC (10-K e 10-Q)'}; preços do Yahoo. ${unit}. Capex, recompras e dividendos aparecem negativos porque são saídas de caixa. ${per === 'Q' ? 'No trimestral, cada linha é o trimestre que termina naquele mês; ROE, DL/EBITDA, payout, DY e P/L usam os últimos 12 meses; * = último trimestre do ano fiscal calculado (ano menos os três anteriores). O caixa trimestral só aparece quando a empresa informa o trimestre isolado. ' : ''}${rows.some(r => r.split) ? 'd = valores por ação ajustados por desdobramento. ' : ''}A recompra das empresas americanas vai sendo preenchida aos poucos.</p>`;
+  return cpSec('balancos', 'Balanços', `Ano a ano, como nas plataformas de análise · ${unit}`, head + ctl2 + cfg + body + notes);
+}
+function ftCharts(rows, per, ccy) {
+  const lab = rows.map(r => ftLabel(r, per)), M = v => v == null ? 0 : +(v / 1e6).toFixed(1), fmtM = v => ccy + ' ' + fmtN(v, 0) + ' mi', yM = v => Math.abs(v) >= 1000 ? fmtN(v / 1000, Math.abs(v) >= 1e4 ? 0 : 1) + ' bi' : fmtN(v, 0) + ' mi';
+  const p = (title, html) => `<div class="ft-ch"><h4 class="hb-h4">${title}</h4>${html}</div>`;
+  return `<div class="ft-charts">
+    ${p('Receita e lucro', barChart({labels: lab, series: [{name: 'Receita', color: 'var(--s1)', values: rows.map(r => M(r.rev))}, {name: 'Lucro líquido', color: 'var(--pos)', values: rows.map(r => M(r.ni))}], fmt: fmtM, yFmt: yM, h: 220}))}
+    ${p('Margens e ROE', lineChart({labels: lab, series: [{name: 'Mrg. EBITDA', color: 'var(--s1)', values: rows.map(r => r.mebitda == null ? null : +r.mebitda.toFixed(1))}, {name: 'Mrg. líq.', color: 'var(--pos)', values: rows.map(r => r.mrg == null ? null : +r.mrg.toFixed(1))}, {name: 'ROE', color: 'var(--s4)', values: rows.map(r => r.roe == null ? null : +r.roe.toFixed(1))}], fmt: v => fmtN(v, 1) + '%', yFmt: v => fmtN(v, 0) + '%', h: 220}))}
+    ${p('Caixa: operações, investimento e caixa livre', barChart({labels: lab, series: [{name: 'FCO', color: 'var(--s1)', values: rows.map(r => M(r.ocf))}, {name: 'Capex', color: 'var(--s2)', values: rows.map(r => M(r.capexS))}, {name: 'FCL', color: 'var(--pos)', values: rows.map(r => M(r.fcl))}], fmt: fmtM, yFmt: yM, h: 220}))}
+    ${p('O que voltou ao acionista', barChart({labels: lab, series: [{name: 'Dividendos', color: 'var(--s7)', values: rows.map(r => M(r.div))}, {name: 'Recompra', color: 'var(--s4)', values: rows.map(r => M(r.bb))}], fmt: fmtM, yFmt: yM, h: 220}))}
+    ${p('Dívida líquida ÷ EBITDA', lineChart({labels: lab, series: [{name: 'DL/EBITDA', color: 'var(--neg)', values: rows.map(r => r.ndE == null ? null : +r.ndE.toFixed(2))}], fmt: v => fmtN(v, 2) + 'x', yFmt: v => fmtN(v, 1), h: 220}))}
+    ${p('Lucro por ação e dividendo por ação', barChart({labels: lab, series: [{name: 'LPA', color: 'var(--s1)', values: rows.map(r => r.eps == null ? 0 : +r.eps.toFixed(2))}, {name: 'Dividendo por ação', color: 'var(--s7)', values: rows.map(r => r.dps == null ? 0 : +r.dps.toFixed(2))}], fmt: v => ccy + ' ' + fmtN(v, 2), yFmt: v => fmtN(v, 1), h: 220}))}
+  </div>`;
+}
+function ftCsv(sym) {
+  const per = S.ft.per, B = ftBuild(sym, per); if (!B) return;
+  const cols = ftColsNow(), rows = B.rows;
+  const lines = [[per === 'Q' ? 'Trimestre' : 'Ano', ...cols.map(c => c[1])].join(';')].concat(rows.map(r => [ftLabel(r, per), ...cols.map(c => { const v = r[FT_SHOWNEG[c[0]] || c[0]]; return v == null ? '' : String(c[3] === 'm' ? Math.round(v / 1e6) : +v.toFixed(4)).replace('.', ','); })].join(';')));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], {type: 'text/csv'})); a.download = `balancos-${sym.replace('.SA', '')}-${per === 'Q' ? 'trimestral' : 'anual'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+/* entra na página da empresa logo depois de Resultados */
+const _cpPageV939 = cpPage;
+cpPage = function (sym) {
+  let h = _cpPageV939.apply(this, arguments);
+  const me = (D().screener || []).find(x => x.symbol === sym) || {}, kind = typeof cpKind === 'function' ? cpKind(sym) : (me.kind || 'acao');
+  const sec = ftSection(sym, kind === 'reit' ? 'acao' : kind, '');
+  if (!sec) return h;
+  const at = h.indexOf('<section class="cp-sec" id="cp-diversificacao"') > 0 ? h.indexOf('<section class="cp-sec" id="cp-diversificacao"') : h.indexOf('<section class="cp-sec" id="cp-comando"');
+  if (at > 0) h = h.slice(0, at) + sec + h.slice(at);
+  return h.replace('<button type="button" data-cp-go="resultados">Resultados</button>', '<button type="button" data-cp-go="resultados">Resultados</button><button type="button" data-cp-go="balancos">Balanços</button>');
+};
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-ft-per],[data-ft-preset],[data-ft-tab],[data-ft-cfg],[data-ft-csv],[data-ft-last],[data-ft-sortdate]'); if (!t) return;
+  const sym = S.fl?.sym ? normSym(S.fl.sym) : null;
+  if (t.dataset.ftPer) { S.ft.per = t.dataset.ftPer; S.ft.from = S.ft.to = null; }
+  else if (t.dataset.ftPreset) S.ft.preset = t.dataset.ftPreset;
+  else if (t.dataset.ftTab) S.ft.tab = t.dataset.ftTab;
+  else if (t.hasAttribute('data-ft-cfg')) S.ft.cfg = !S.ft.cfg;
+  else if (t.hasAttribute('data-ft-sortdate')) S.ft.desc = !S.ft.desc;
+  else if (t.hasAttribute('data-ft-csv')) { if (sym) ftCsv(sym); return; }
+  else if (t.dataset.ftLast) { const B = sym && ftBuild(sym, S.ft.per); if (B) { const ys = [...new Set(B.rows.map(r => r.pe.slice(0, 4)))].sort(); S.ft.to = ys[ys.length - 1]; S.ft.from = ys[Math.max(0, ys.length - +t.dataset.ftLast)]; } }
+  cpRR();
+});
+document.addEventListener('change', e => {
+  const t = e.target; if (!t.matches) return;
+  if (t.matches('[data-ft-from]')) { S.ft.from = t.value; cpRR(); }
+  else if (t.matches('[data-ft-to]')) { S.ft.to = t.value; cpRR(); }
+  else if (t.matches('[data-ft-big]')) { S.ft.big = t.checked; cpRR(); }
+  else if (t.matches('[data-ft-desc]')) { S.ft.desc = t.checked; cpRR(); }
+  else if (t.matches('[data-ft-col]')) { const cur = new Set(ftMine() || FT_PRESETS[S.ft.preset] || FT_PRESETS.geral); t.checked ? cur.add(t.dataset.ftCol) : cur.delete(t.dataset.ftCol);
+    try { localStorage.setItem('wsf-ft-cols', JSON.stringify(FT_COLS.map(c => c[0]).filter(k => cur.has(k)))); } catch (x) {} S.ft.preset = 'meu'; cpRR(); }
+});
+</script>
+<style>
+.ft-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.ft-sp{flex:1}
+.ft-bar2 label{display:flex;align-items:center;gap:6px;font-size:.8rem;color:var(--ink-2)}.ft-bar2 select{width:auto;padding:4px 8px}
+.ft-cfg{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;padding:12px;border-radius:12px;background:var(--surface-2);margin-bottom:10px}.ft-cfg>div{display:flex;flex-direction:column;gap:5px;font-size:.8rem}
+.cp{grid-template-columns:minmax(0,1fr)}.cp>*{min-width:0}
+.ft-wrap{max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:12px;border:1px solid var(--line)}
+.ft-tbl{font-size:.82rem;white-space:nowrap;margin:0}
+.ft-tbl th{position:relative;background:color-mix(in srgb,var(--g, var(--ink-3)) 16%,var(--surface));color:color-mix(in srgb,var(--g, var(--ink)) 70%,var(--ink));font-weight:700}
+.ft-tbl .ft-grp th{font-size:.7rem;text-align:center;border-bottom:2px solid var(--g, transparent);padding:5px 8px}
+.ft-tbl .ft-y{position:sticky;left:0;z-index:1;background:var(--surface);font-weight:600;text-align:left}
+.ft-tbl thead .ft-y{background:var(--surface-2);cursor:pointer}
+.ft-tbl tbody tr:hover td{background:var(--surface-2)}.ft-tbl tbody tr:hover .ft-y{background:var(--surface-2)}
+.ft-tbl sup{font-size:.62rem;color:var(--ink-3);margin-left:2px}
+.ft-tbl .ft-ok{color:var(--pos);background:color-mix(in srgb,var(--pos) 10%,transparent)}.ft-tbl .ft-mid{color:#D59A3A}.ft-tbl .ft-bad{color:var(--neg);background:color-mix(in srgb,var(--neg) 10%,transparent)}
+.ft-tbl tfoot td{border-top:2px solid var(--line);font-size:.78rem;background:var(--surface-2)}.ft-tbl tfoot .ft-y{background:var(--surface-2)}
+.ft-note{font-size:.72rem;margin:8px 0 0}
+.ft-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media (max-width:860px){.ft-charts{grid-template-columns:minmax(0,1fr)}.ft-cfg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
