@@ -13507,7 +13507,7 @@ function ftSection(sym, kind, cur) {
   const head = `<div class="ft-bar">
       <div class="seg" role="group" aria-label="Período">${[['A', 'Anual'], ['Q', 'Trimestral']].map(([k, l]) => `<button type="button" data-ft-per="${k}" aria-pressed="${per === k}">${l}</button>`).join('')}</div>
       <div class="seg" role="group" aria-label="Colunas">${[['geral', 'Geral'], ['completo', 'Completo'], ['valuation', 'Valuation'], ['meu', 'Minhas colunas']].map(([k, l]) => `<button type="button" data-ft-preset="${k}" aria-pressed="${S.ft.preset === k}">${l}</button>`).join('')}</div>
-      <div class="seg" role="group" aria-label="Visão">${[['tabela', 'Tabela'], ['graficos', 'Gráficos'], ['multiplos', 'Múltiplos']].map(([k, l]) => `<button type="button" data-ft-tab="${k}" aria-pressed="${S.ft.tab === k}">${l}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Visão">${[['tabela', 'Tabela'], ['graficos', 'Gráficos'], ['multiplos', 'Múltiplos'], ['demo', 'Demonstrativos']].map(([k, l]) => `<button type="button" data-ft-tab="${k}" aria-pressed="${S.ft.tab === k}">${l}</button>`).join('')}</div>
       <span class="ft-sp"></span>
       <button type="button" class="btn ghost sm" data-ft-cfg aria-pressed="${S.ft.cfg}">${ic('gear', 14)} Colunas</button>
       <button type="button" class="btn ghost sm" data-ft-csv>${ic('download', 14)} CSV</button></div>`;
@@ -13528,6 +13528,7 @@ function ftSection(sym, kind, cur) {
   const unit = `em ${S.ft.big ? 'bilhões' : 'milhões'} de ${ccy}, exceto valores por ação, % e múltiplos`;
   let body;
   if (S.ft.tab === 'graficos') body = ftCharts(rows, per, ccy);
+  else if (S.ft.tab === 'demo') body = typeof stmView === 'function' ? stmView(sym, per) : '';
   else if (S.ft.tab === 'multiplos') body = ftMultiples(sym, rows, per, per === 'A' ? ftTTM(sym) : null);
   else {
     const grpRow = `<tr class="ft-grp"><th></th>${(() => { let h = '', g0 = null, n = 0; const push = () => { if (g0) h += `<th colspan="${n}" style="--g:${FT_GROUPS[g0][1]}">${FT_GROUPS[g0][0]}</th>`; }; cols.forEach(c => { if (c[2] !== g0) { push(); g0 = c[2]; n = 1; } else n++; }); push(); return h; })()}</tr>`;
@@ -13544,7 +13545,7 @@ function ftSection(sym, kind, cur) {
     body = `<div class="tbl-wrap ft-wrap"><table class="tbl ft-tbl"><thead>${grpRow}${hdr}</thead><tbody>${trs}</tbody><tfoot>${per === 'A' && rows.length > 1 ? gRow : ''}${aRow}</tfoot></table></div>`;
   }
   const notes = `<p class="faint ft-note">Fonte: ${B.src === 'CVM' ? 'CVM (DFP e ITR)' : 'SEC (10-K e 10-Q)'}; preços do Yahoo. ${unit}. Capex, recompras e dividendos aparecem negativos porque são saídas de caixa. ${per === 'Q' ? 'No trimestral, cada linha é o trimestre que termina naquele mês; ROE, DL/EBITDA, payout, DY e P/L usam os últimos 12 meses; * = último trimestre do ano fiscal calculado (ano menos os três anteriores). O caixa trimestral só aparece quando a empresa informa o trimestre isolado. ' : ''}${rows.some(r => r.split) ? 'd = valores por ação ajustados por desdobramento. ' : ''}${per === 'A' ? '12M = últimos 12 meses (4 trimestres somados e preço de hoje), quando há trimestre mais novo que o último ano; c = caixa, D&A e dividendos do último ano. ' : ''}A recompra das empresas americanas vai sendo preenchida aos poucos.</p>`;
-  return cpSec('balancos', 'Balanços', `Ano a ano, como nas plataformas de análise · ${unit}`, head + ctl2 + cfg + body + notes);
+  return cpSec('balancos', 'Balanços', `Ano a ano, como nas plataformas de análise · ${unit}`, head + ctl2 + (S.ft.tab === 'demo' ? '' : cfg) + body + (S.ft.tab === 'demo' ? '' : notes));
 }
 function ftCharts(rows, per, ccy) {
   const lab = rows.map(r => ftLabel(r, per)), M = v => v == null ? 0 : +(v / 1e6).toFixed(1), fmtM = v => ccy + ' ' + fmtN(v, 0) + ' mi', yM = v => Math.abs(v) >= 1000 ? fmtN(v / 1000, Math.abs(v) >= 1e4 ? 0 : 1) + ' bi' : fmtN(v, 0) + ' mi';
@@ -13959,4 +13960,74 @@ vInvest = function () {
 .ph-pts{margin:0 0 10px;padding-left:18px;font-size:.84rem}.ph-pts li{margin:3px 0}.ph-pts .ph-a::marker{color:var(--pos)}.ph-pts .ph-b::marker{color:#5FA8D3}.ph-pts .ph-c::marker{color:#D59A3A}
 .ph-f{display:flex;gap:3px}.ph .fgb{min-width:26px;height:21px;font-size:.7rem}.ph .fgb.big{min-width:64px;height:58px;font-size:1.6rem}
 @media (max-width:760px){.ph-ks{grid-template-columns:repeat(2,minmax(0,1fr))}.ph-top{align-items:flex-start}}
+</style>
+<script>
+/* ================= v9.43: demonstrativos completos (aba Demonstrativos em Balanços) =================
+   DRE, Ativo, Passivo e patrimônio e Fluxo de caixa linha a linha. Brasil: contas da CVM até o 3º nível (DFP e ITR);
+   EUA: 47 contas US GAAP da SEC traduzidas (fn_sec_catalog). Análise vertical (% da receita ou do ativo) e horizontal (variação). */
+S.stm = S.stm || {}; S.stmUi = S.stmUi || {st: 'DRE', av: false, ah: false, zero: false, det: false};
+async function stmLoad(sym, per) { const k = sym + '|' + per; if (S.stm[k]) return; S.stm[k] = {loading: true}; try { S.stm[k] = await DB.action('statements', {symbol: sym, period: per}) || {}; } catch (e) { S.stm[k] = {error: friendly(e)}; } if (S.view === 'resultado' && typeof cpRR === 'function') cpRR(); }
+const STM_TABS = [['DRE', 'Resultado (DRE)'], ['BPA', 'Ativo'], ['BPP', 'Passivo e patrimônio'], ['DFC', 'Fluxo de caixa']];
+const STM_BASE = {DRE: ['3.01', 'D01'], BPA: ['1', 'A10'], BPP: ['2', 'P09']};
+const STM_BOLD = /^receita|resultado bruto|antes do resultado financeiro|antes dos tributos|lucro.*per[ií]odo|preju[ií]zo.*per[ií]odo|^ativo|^passivo|patrim[oô]nio l[ií]quido|caixa l[ií]quido|aumento|redu[cç][aã]o de caixa/i;
+function stmView(sym, per) {
+  const k = sym + '|' + per, D = S.stm[k], U = S.stmUi; if (!D) setTimeout(() => stmLoad(sym, per), 0);
+  const tabs = `<div class="ft-bar"><div class="seg" role="group" aria-label="Demonstrativo">${STM_TABS.map(([s, l]) => `<button type="button" data-stm-st="${s}" aria-pressed="${U.st === s}">${l}</button>`).join('')}</div>
+    ${U.st !== 'DFC' ? `<label class="hb-chk"><input type="checkbox" data-stm-o="av" ${U.av ? 'checked' : ''}> ${U.st === 'DRE' ? '% da receita' : '% do total'}</label>` : ''}
+    <label class="hb-chk"><input type="checkbox" data-stm-o="ah" ${U.ah ? 'checked' : ''}> Variação</label>
+    ${D && D.src === 'CVM' ? `<label class="hb-chk"><input type="checkbox" data-stm-o="det" ${U.det ? 'checked' : ''}> Detalhar contas</label>` : ''}
+    <label class="hb-chk"><input type="checkbox" data-stm-o="zero" ${U.zero ? 'checked' : ''}> Linhas zeradas</label>
+    <span class="ft-sp"></span><button type="button" class="btn ghost sm" data-stm-csv>${ic('download', 14)} CSV</button></div>`;
+  if (!D || D.loading) return tabs + '<div class="skel" style="height:360px"></div>';
+  if (D.error) return tabs + `<div class="banner">${ic('alert', 18)}<span>${esc(D.error)}</span></div>`;
+  let P = (D.periods || []).map(String); const L0 = (D.st || {})[U.st] || [];
+  if (!P.length || !L0.length) return tabs + `<p class="faint">${U.st === 'DFC' && per === 'Q' && D.src === 'CVM' ? 'A CVM entrega o fluxo de caixa trimestral acumulado no ano; veja o anual.' : 'Sem esse demonstrativo guardado para ' + esc(sym.replace('.SA', '')) + ' ainda.'}${D.src === 'SEC' && !L0.length ? ' As empresas americanas vão sendo preenchidas aos poucos (atualização a cada 7 dias).' : ''}</p>`;
+  // período escolhido em Balanços (De/Até)
+  const yF = S.ft.from, yT = S.ft.to; const keep = P.map((p, i) => (!yF || p.slice(0, 4) >= yF) && (!yT || p.slice(0, 4) <= yT) ? i : -1).filter(i => i >= 0);
+  const idx = keep.length ? keep : P.map((_, i) => i), cols = S.ft.desc ? idx.slice().reverse() : idx;
+  const big = S.ft.big, dv = big ? 1e9 : 1e6, cvm = D.src === 'CVM';
+  const baseC = (STM_BASE[U.st] || [])[cvm ? 0 : 1], baseL = L0.find(l => l.c === baseC);
+  // SEC: anos antigos vêm como divulgados na época (antes de desdobramentos) e os recentes já refeitos; ajusta LPA e ações
+  let splitAdj = false;
+  if (!cvm && U.st === 'DRE') { const sh = L0.find(l => l.c === 'D14'), ep = L0.find(l => l.c === 'D13');
+    if (sh && sh.v) { const K = [2, 3, 4, 5, 7, 8, 10, 15, 20], f = sh.v.map(() => 1);
+      for (let i = sh.v.length - 2; i >= 0; i--) { const a0 = Number(sh.v[i]), a1 = Number(sh.v[i + 1]); let k = 1;
+        if (a0 > 0 && a1 > 0) { const r = a1 / a0, kk = K.find(x => Math.abs(r / x - 1) < .15); if (kk && r >= 1.7) k = kk; }
+        f[i] = f[i + 1] * k; }
+      if (f.some(x => x > 1)) { splitAdj = true; sh.v = sh.v.map((v, i) => v == null ? v : Number(v) * f[i]); if (ep && ep.v) ep.v = ep.v.map((v, i) => v == null ? v : Number(v) / f[i]); } } }
+  let L = L0.filter(l => U.zero || (l.v || []).some(v => v != null && Number(v) !== 0));
+  if (cvm && !U.det) L = L.filter(l => (l.lvl || 1) <= 2);
+  const lab = i => { const d = new Date(P[i] + 'T12:00'); return per === 'Q' ? `${MES3[d.getMonth()]}/${String(d.getFullYear()).slice(2)}` : String(d.getFullYear()); };
+  const isPS = l => /D13|^3\.99/.test(l.c) || /por a[cç][aã]o/i.test(l.ds), isSh = l => l.c === 'D14';
+  const cell = (l, i, j) => {
+    const v = l.v?.[i]; if (v == null) return '<td class="r faint">—</td>';
+    const n = Number(v); let txt = isPS(l) ? fmtN(n, 2) : isSh(l) ? fmtN(n / 1e6, 0) + ' mi' : fmtN(n / dv, big ? 2 : 0);
+    let extra = '';
+    if (U.av && baseL && !isPS(l) && !isSh(l)) { const b = Number(baseL.v?.[i]); if (b) extra += `<small>${fmtN(n / b * 100, 1)}%</small>`; }
+    if (U.ah && j > 0) { const pi = cols[j - 1], pv = Number(l.v?.[pi]); if (pv && l.v?.[pi] != null) {
+      if (pv * n < 0) extra += `<small>${n > 0 ? 'virou positivo' : 'virou negativo'}</small>`;
+      else { const ch = (n / pv - 1) * 100, good = n > 0 ? ch >= 0 : ch <= 0; extra += `<small class="${good ? 'pos' : 'neg'}">${pctS(ch, 0)}</small>`; } } }
+    return `<td class="r num${n < 0 ? ' neg' : ''}">${txt}${extra}</td>`;
+  };
+  const rows = L.map(l => { const bold = l.tot || (cvm && ((l.lvl || 1) === 1 || (U.st !== 'DRE' && l.lvl === 2 && U.det) || STM_BOLD.test(l.ds))); return `<tr class="${bold ? 'stm-b' : ''} stm-l${Math.min(3, l.lvl || 1)}"><td class="ft-y stm-n" title="${esc((cvm ? l.c + ' · ' : '') + l.ds)}">${esc(l.ds)}</td>${cols.map((i, j) => cell(l, i, j)).join('')}</tr>`; }).join('');
+  const unit = `${big ? 'bilhões' : 'milhões'} de ${({BRL: 'R$', USD: 'US$', CAD: 'C$', EUR: '€'})[D.moeda] || D.moeda || ''}`;
+  return tabs + `<div class="tbl-wrap ft-wrap"><table class="tbl ft-tbl stm-tbl"><thead><tr><th class="ft-y">Conta</th>${cols.map(i => `<th class="r">${lab(i)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="faint ft-note">Em ${unit}, exceto por ação. Fonte: ${cvm ? 'CVM (DFP e ITR), contas consolidadas até o 3º nível; "Detalhar contas" mostra o 3º nível' : 'SEC (10-K e 10-Q), contas US GAAP traduzidas; despesas e saídas de caixa aparecem negativas'}.${splitAdj ? ' Lucro por ação e número de ações dos anos antigos ajustados por desdobramento.' : ''}${per === 'Q' ? ' Trimestral: resultado de cada trimestre; balanço na data do fim do trimestre.' : ''} "Variação" compara com a coluna anterior.</p>`;
+}
+function stmCsv(sym, per) {
+  const D = S.stm[sym + '|' + per]; if (!D || !D.st) return; const U = S.stmUi, L = D.st[U.st] || [], P = D.periods || [];
+  const lines = [['Conta', 'Descrição', ...P].join(';')].concat(L.map(l => [l.c, '"' + String(l.ds).replace(/"/g, "'") + '"', ...(l.v || []).map(v => v == null ? '' : String(v).replace('.', ','))].join(';')));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], {type: 'text/csv'})); a.download = `${U.st.toLowerCase()}-${sym.replace('.SA', '')}-${per === 'Q' ? 'trimestral' : 'anual'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+document.addEventListener('click', e => {
+  const s = e.target.closest('[data-stm-st]'); if (s) { S.stmUi.st = s.dataset.stmSt; cpRR(); return; }
+  if (e.target.closest('[data-stm-csv]')) { const sym = S.fl?.sym ? normSym(S.fl.sym) : null; if (sym) stmCsv(sym, S.ft.per); }
+});
+document.addEventListener('change', e => { const t = e.target; if (t.matches && t.matches('[data-stm-o]')) { S.stmUi[t.dataset.stmO] = t.checked; cpRR(); } });
+</script>
+<style>
+.stm-tbl td small{display:block;font-size:.66rem;color:var(--ink-3);font-weight:400}.stm-tbl td small.pos{color:var(--pos)}.stm-tbl td small.neg{color:var(--neg)}
+.stm-tbl .stm-n{max-width:340px;white-space:normal;min-width:220px}.stm-tbl .stm-b td{font-weight:700}.stm-tbl .stm-b .stm-n{font-weight:700}
+.stm-tbl .stm-l2 .stm-n{padding-left:20px}.stm-tbl .stm-l3 .stm-n{padding-left:34px;font-weight:400;color:var(--ink-2)}.stm-tbl .stm-l1 .stm-n{padding-left:10px}
+@media (max-width:760px){.stm-tbl .stm-n{min-width:160px;max-width:180px}}
 </style>
