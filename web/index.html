@@ -13377,6 +13377,8 @@ const FT_COLS = [
   ['capex', 'Capex', 'cx', 'm', 'Investimento em imobilizado e intangível (saída de caixa).'],
   ['fcl', 'FCL', 'cx', 'm', 'Fluxo de caixa livre: FCO menos capex.'],
   ['bb', 'Recompra', 'cx', 'm', 'Recompra de ações (saída de caixa).'],
+  ['sh', 'Ações (mi)', 'ac', 's', 'Número de ações no fim do período, ajustado por desdobramentos.'],
+  ['dsh', 'Var. ações', 'ac', 'p', 'Quanto o número de ações mudou contra o ano anterior (no trimestral, contra o mesmo trimestre do ano anterior). Negativo = a empresa recomprou e cancelou ações; positivo = emitiu (diluição).'],
   ['div', 'Dividendos', 'ac', 'm', 'Dividendos e JCP pagos no período (saída de caixa).'],
   ['payout', 'Payout', 'ac', 'p', 'Dividendos pagos ÷ lucro líquido.'],
   ['dy', 'DY', 'ac', 'p', 'Dividendo por ação ÷ preço no fim do período.'],
@@ -13384,12 +13386,13 @@ const FT_COLS = [
   ['px', 'Preço', 'val', 'u', 'Cotação no fim do período (ajustada só por desdobramento).'],
   ['pl', 'P/L', 'val', 'x', 'Preço ÷ lucro por ação (12 meses).'],
   ['pvp', 'P/VP', 'val', 'x', 'Preço ÷ patrimônio por ação.'],
+  ['ev', 'EV/EBITDA', 'val', 'x', '(Valor de mercado + dívida líquida) ÷ EBITDA de 12 meses. Compara empresas com dívidas diferentes.'],
   ['mcap', 'Valor de mercado', 'val', 'm', 'Preço × ações no fim do período.']
 ];
 const FT_PRESETS = {
-  geral: ['rev', 'ebitda', 'ni', 'mrg', 'eps', 'eq', 'roe', 'nd', 'ndE', 'ocf', 'capex', 'fcl', 'bb', 'div', 'payout', 'dy'],
+  geral: ['rev', 'ebitda', 'ni', 'mrg', 'eps', 'eq', 'roe', 'nd', 'ndE', 'ocf', 'capex', 'fcl', 'bb', 'dsh', 'div', 'payout', 'dy'],
   completo: FT_COLS.map(c => c[0]),
-  valuation: ['rev', 'ni', 'eps', 'px', 'pl', 'pvp', 'mcap', 'dy', 'ret', 'roe', 'ndE']
+  valuation: ['rev', 'ni', 'eps', 'dsh', 'px', 'pl', 'pvp', 'ev', 'mcap', 'dy', 'ret', 'roe', 'ndE']
 };
 function ftMine() { try { const v = JSON.parse(localStorage.getItem('wsf-ft-cols') || 'null'); return Array.isArray(v) && v.length ? v : null; } catch (e) { return null; } }
 function ftColsNow() { const k = S.ft.preset === 'meu' ? (ftMine() || FT_PRESETS.geral) : (FT_PRESETS[S.ft.preset] || FT_PRESETS.geral); return FT_COLS.filter(c => k.includes(c[0])); }
@@ -13411,6 +13414,47 @@ function ftSplits(rows) {
   return f;
 }
 function ftPxAt(px, d) { let best = null; for (const p of px || []) { if (p[0] <= d) best = p; else break; } if (!best) return null; return (Date.parse(d) - Date.parse(best[0])) / 864e5 <= 75 ? N(best[1]) : null; }
+/* indicadores (no trimestral, lucro, EBITDA, LPA e dividendos dos 12 meses para ROE, DL/EBITDA, P/L e DY) */
+function ftInd(out, per) {
+  out.forEach((r, i) => {
+    const win = per === 'Q' ? out.slice(Math.max(0, i - 3), i + 1) : [r], full = win.length === (per === 'Q' ? 4 : 1);
+    const ttm = k => full && win.every(x => x[k] != null) ? win.reduce((t, x) => t + x[k], 0) : null;
+    const niT = ttm('ni'), ebT = ttm('ebitda'), epsT = ttm('eps'), dpsT = ttm('dps'), divT = ttm('div'), bbT = ttm('bb');
+    r.niT = niT; r.epsT = epsT;
+    r.mebitda = r.rev && r.ebitda != null ? r.ebitda / r.rev * 100 : null;
+    r.mrg = r.rev && r.ni != null ? r.ni / r.rev * 100 : null;
+    r.roe = r.eq > 0 && niT != null ? niT / r.eq * 100 : null;
+    r.nd = r.debt != null || r.cash != null ? (r.debt || 0) - (r.cash || 0) : null;
+    r.ndE = ebT > 0 && r.nd != null ? r.nd / ebT : null;
+    r.fcl = r.ocf != null ? r.ocf - (r.capex || 0) : null;
+    r.payout = niT > 0 && divT != null ? divT / niT * 100 : null;
+    r.mcap = r.px && r.sh ? r.px * r.sh : null;
+    r.dy = r.px && dpsT != null && dpsT > 0 ? dpsT / r.px * 100 : r.mcap && divT != null ? divT / r.mcap * 100 : null;
+    r.ret = r.mcap && (divT != null || bbT != null) ? ((divT || 0) + (bbT || 0)) / r.mcap * 100 : null;
+    r.pl = r.px && epsT > 0 ? r.px / epsT : null;
+    r.pvp = r.px && r.sh && r.eq > 0 ? r.px / (r.eq / r.sh) : null;
+    r.ev = r.mcap && r.nd != null && ebT > 0 ? (r.mcap + r.nd) / ebT : null;
+    const prev = out[i - (per === 'Q' ? 4 : 1)];
+    r.dsh = prev && prev.sh > 0 && r.sh > 0 ? (r.sh / prev.sh - 1) * 100 : null;
+    r.capexS = r.capex != null ? -r.capex : null; r.bbS = r.bb != null ? -r.bb : null; r.divS = r.div != null ? -r.div : null;
+  });
+}
+/* linha "Últimos 12 meses": soma dos 4 últimos trimestres, balanço do último e preço de hoje */
+function ftTTM(sym) {
+  const QB = S.ftData[sym + '|Q'] && !S.ftData[sym + '|Q'].loading ? ftBuild(sym, 'Q') : null, AB = ftBuild(sym, 'A');
+  if (!QB || !AB) return null;
+  const q = QB.rows.filter(r => r.rev != null || r.ni != null), last = q[q.length - 1], lastA = AB.rows[AB.rows.length - 1];
+  if (!last || !lastA || last.pe <= lastA.pe) return null;
+  const w = q.slice(-4); if (w.length < 4 || (Date.parse(w[3].pe) - Date.parse(w[0].pe)) / 864e5 > 300) return null;
+  const sum = k => w.every(x => x[k] != null) ? w.reduce((t, x) => t + x[k], 0) : null;
+  const me = (D().screener || []).find(x => x.symbol === sym) || {};
+  /* no Brasil a CVM entrega o caixa do trimestre acumulado no ano: sem os 4 trimestres, o caixa e a D&A vêm do último ano */
+  const cf = k => { const v = sum(k); if (v == null && lastA[k] != null) { r0.cfA = true; return lastA[k]; } return v; }, r0 = {};
+  const dep = cf('dep'), ebit = sum('ebit');
+  const r = {pe: last.pe, ttm: true, rev: sum('rev'), ni: sum('ni'), ebit, dep, ebitda: ebit != null ? ebit + (dep || 0) : null, ocf: cf('ocf'), capex: cf('capex'), div: cf('div'), bb: cf('bb'), eps: sum('eps'), dps: sum('dps') ?? (w.every(x => x.dps == null) ? lastA.dps : null),
+    eq: last.eq, cash: last.cash, debt: last.debt, sh: last.sh, px: me.price ? N(me.price) : last.px};
+  r.cfA = r0.cfA; const tmp = [lastA, r]; ftInd(tmp, 'A'); return r;
+}
 /* monta as linhas: soma 4º trimestre quando falta (ano − 3 trimestres), indicadores e ajustes */
 function ftBuild(sym, per) {
   const A = S.ftData[sym + '|A'], Q = per === 'Q' ? S.ftData[sym + '|Q'] : null, D0 = per === 'Q' ? Q : A;
@@ -13428,7 +13472,7 @@ function ftBuild(sym, per) {
     }
     rows.sort((x, y) => x.pe < y.pe ? -1 : 1);
   }
-  const f = ftSplits(rows), px = D0.px || A?.px || [];
+  const f = ftSplits(rows), px = D0.px && D0.px.length ? D0.px : (A?.px || []);
   const out = rows.map((r, i) => {
     const k = f[i], sh = N(r.sh) ? N(r.sh) * k : null, eps = r.eps != null ? N(r.eps) / k : null, dps = r.dps != null ? N(r.dps) / k : null;
     const rev = r.rev != null ? N(r.rev) : null, ni = r.ni != null ? N(r.ni) : null, ebit = r.ebit != null ? N(r.ebit) : null, dep = r.dep != null ? N(r.dep) : null;
@@ -13436,25 +13480,7 @@ function ftBuild(sym, per) {
     const ocf = r.ocf != null ? N(r.ocf) : null, capex = r.capex != null ? Math.abs(N(r.capex)) : null, div = r.div != null ? Math.abs(N(r.div)) : null, bb = r.bb != null ? Math.abs(N(r.bb)) : null;
     return {pe: r.pe, derived: r.derived, split: k > 1 ? k : null, rev, ni, ebit, dep, ebitda, eq: r.eq != null ? N(r.eq) : null, cash, debt, ocf, capex, div, bb, eps, dps, sh, px: ftPxAt(px, r.pe)};
   });
-  // indicadores (no trimestral, lucro, EBITDA, LPA e dividendos dos 12 meses para ROE, DL/EBITDA, P/L e DY)
-  out.forEach((r, i) => {
-    const win = per === 'Q' ? out.slice(Math.max(0, i - 3), i + 1) : [r], full = win.length === (per === 'Q' ? 4 : 1);
-    const ttm = k => full && win.every(x => x[k] != null) ? win.reduce((t, x) => t + x[k], 0) : null;
-    const niT = ttm('ni'), ebT = ttm('ebitda'), epsT = ttm('eps'), dpsT = ttm('dps'), divT = ttm('div'), bbT = ttm('bb');
-    r.mebitda = r.rev && r.ebitda != null ? r.ebitda / r.rev * 100 : null;
-    r.mrg = r.rev && r.ni != null ? r.ni / r.rev * 100 : null;
-    r.roe = r.eq > 0 && niT != null ? niT / r.eq * 100 : null;
-    r.nd = r.debt != null || r.cash != null ? (r.debt || 0) - (r.cash || 0) : null;
-    r.ndE = ebT > 0 && r.nd != null ? r.nd / ebT : null;
-    r.fcl = r.ocf != null ? r.ocf - (r.capex || 0) : null;
-    r.payout = niT > 0 && divT != null ? divT / niT * 100 : null;
-    r.mcap = r.px && r.sh ? r.px * r.sh : null;
-    r.dy = r.px && dpsT != null && dpsT > 0 ? dpsT / r.px * 100 : r.mcap && divT != null ? divT / r.mcap * 100 : null;
-    r.ret = r.mcap && (divT != null || bbT != null) ? ((divT || 0) + (bbT || 0)) / r.mcap * 100 : null;
-    r.pl = r.px && epsT > 0 ? r.px / epsT : null;
-    r.pvp = r.px && r.sh && r.eq > 0 ? r.px / (r.eq / r.sh) : null;
-    r.capexS = r.capex != null ? -r.capex : null; r.bbS = r.bb != null ? -r.bb : null; r.divS = r.div != null ? -r.div : null;
-  });
+  ftInd(out, per);
   return {rows: out, moeda: D0.moeda || A?.moeda || (isBR(sym) ? 'BRL' : 'USD'), src: (D0.rows || [])[0]?.src || ''};
 }
 const FT_SHOWNEG = {capex: 'capexS', bb: 'bbS', div: 'divS'};
@@ -13463,7 +13489,9 @@ function ftCell(c, r, cur, big) {
   if (v == null || !isFinite(v)) return `<td class="r faint">—</td>`;
   let txt, cls = '';
   if (t === 'm') { const d = big ? 1e9 : 1e6, x = v / d, z = Math.abs(x) < (big ? .005 : .5); txt = z ? '0' : fmtN(x, big ? 2 : 0); cls = !z && v < 0 ? 'neg' : ''; }
+  else if (t === 'p' && k === 'dsh') { txt = Math.abs(v) < .05 ? '0,0%' : (v > 0 ? '+' : '') + fmtN(v, 1) + '%'; cls = v <= -0.5 ? 'pos' : v >= 1 ? 'neg' : ''; }
   else if (t === 'p') { txt = fmtN(v, Math.abs(v) >= 100 ? 0 : 1) + '%'; cls = v < 0 ? 'neg' : (k === 'roe' || k === 'mrg' || k === 'mebitda') ? 'pos' : ''; }
+  else if (t === 's') { txt = fmtN(v / 1e6, v >= 1e8 ? 0 : 1); }
   else if (t === 'x') { txt = fmtN(v, 2); if (k === 'ndE') cls = v <= 1 ? 'ft-ok' : v <= 3 ? 'ft-mid' : 'ft-bad'; if (v < 0 && k !== 'ndE') cls = 'neg'; }
   else { txt = fmtN(v, Math.abs(v) >= 100 ? 0 : 2); cls = v < 0 ? 'neg' : ''; }
   if (k === 'fcl' && v > 0) cls = 'pos';
@@ -13474,12 +13502,12 @@ function ftSection(sym, kind, cur) {
   if (kind === 'fii' || kind === 'etf') return '';
   const per = S.ft.per;
   if (!S.ftData[sym + '|A']) setTimeout(() => ftLoad(sym, 'A').then(cpRR), 0);
-  if (per === 'Q' && !S.ftData[sym + '|Q']) setTimeout(() => ftLoad(sym, 'Q').then(cpRR), 0);
+  if (!S.ftData[sym + '|Q']) setTimeout(() => ftLoad(sym, 'Q').then(cpRR), per === 'Q' ? 0 : 400);
   const B = ftBuild(sym, per), ccy = B ? ({BRL: 'R$', USD: 'US$', CAD: 'C$', EUR: '€', GBP: '£'}[B.moeda] || B.moeda) : (isBR(sym) ? 'R$' : 'US$');
   const head = `<div class="ft-bar">
       <div class="seg" role="group" aria-label="Período">${[['A', 'Anual'], ['Q', 'Trimestral']].map(([k, l]) => `<button type="button" data-ft-per="${k}" aria-pressed="${per === k}">${l}</button>`).join('')}</div>
       <div class="seg" role="group" aria-label="Colunas">${[['geral', 'Geral'], ['completo', 'Completo'], ['valuation', 'Valuation'], ['meu', 'Minhas colunas']].map(([k, l]) => `<button type="button" data-ft-preset="${k}" aria-pressed="${S.ft.preset === k}">${l}</button>`).join('')}</div>
-      <div class="seg" role="group" aria-label="Visão">${[['tabela', 'Tabela'], ['graficos', 'Gráficos']].map(([k, l]) => `<button type="button" data-ft-tab="${k}" aria-pressed="${S.ft.tab === k}">${l}</button>`).join('')}</div>
+      <div class="seg" role="group" aria-label="Visão">${[['tabela', 'Tabela'], ['graficos', 'Gráficos'], ['multiplos', 'Múltiplos']].map(([k, l]) => `<button type="button" data-ft-tab="${k}" aria-pressed="${S.ft.tab === k}">${l}</button>`).join('')}</div>
       <span class="ft-sp"></span>
       <button type="button" class="btn ghost sm" data-ft-cfg aria-pressed="${S.ft.cfg}">${ic('gear', 14)} Colunas</button>
       <button type="button" class="btn ghost sm" data-ft-csv>${ic('download', 14)} CSV</button></div>`;
@@ -13500,25 +13528,33 @@ function ftSection(sym, kind, cur) {
   const unit = `em ${S.ft.big ? 'bilhões' : 'milhões'} de ${ccy}, exceto valores por ação, % e múltiplos`;
   let body;
   if (S.ft.tab === 'graficos') body = ftCharts(rows, per, ccy);
+  else if (S.ft.tab === 'multiplos') body = ftMultiples(sym, rows, per, per === 'A' ? ftTTM(sym) : null);
   else {
     const grpRow = `<tr class="ft-grp"><th></th>${(() => { let h = '', g0 = null, n = 0; const push = () => { if (g0) h += `<th colspan="${n}" style="--g:${FT_GROUPS[g0][1]}">${FT_GROUPS[g0][0]}</th>`; }; cols.forEach(c => { if (c[2] !== g0) { push(); g0 = c[2]; n = 1; } else n++; }); push(); return h; })()}</tr>`;
     const hdr = `<tr><th class="ft-y" data-ft-sortdate>${per === 'Q' ? 'Trimestre' : 'Ano'} ${S.ft.desc ? '↓' : '↑'}</th>${cols.map(c => `<th class="r" style="--g:${FT_GROUPS[c[2]][1]}" ${tipAttr(c[1], c[4], '')}>${esc(c[1])}</th>`).join('')}</tr>`;
-    const trs = shown.map(r => `<tr><td class="ft-y">${ftLabel(r, per)}${r.derived ? '<sup title="4º trimestre calculado: ano menos os três primeiros">*</sup>' : ''}${r.split ? `<sup title="Ajustado por desdobramento de ${r.split} para 1">d</sup>` : ''}</td>${cols.map(c => ftCell(c, r, ccy, S.ft.big)).join('')}</tr>`).join('');
+    const T12 = per === 'A' ? ftTTM(sym) : null;
+    const t12 = T12 ? `<tr class="ft-ttm"><td class="ft-y" title="Soma dos 4 últimos trimestres (até ${ftLabel(T12, 'Q')}), balanço do último trimestre e preço de hoje${T12.cfA ? '. Caixa, D&A e dividendos do último ano, porque a CVM entrega o caixa trimestral acumulado' : ''}">12M${T12.cfA ? '<sup>c</sup>' : ''} <span>até ${ftLabel(T12, 'Q')}</span></td>${cols.map(c => ftCell(c, T12, ccy, S.ft.big)).join('')}</tr>` : '';
+    const trs = (S.ft.desc ? t12 : '') + shown.map(r => `<tr><td class="ft-y">${ftLabel(r, per)}${r.derived ? '<sup title="4º trimestre calculado: ano menos os três primeiros">*</sup>' : ''}${r.split ? `<sup title="Ajustado por desdobramento de ${r.split} para 1">d</sup>` : ''}</td>${cols.map(c => ftCell(c, r, ccy, S.ft.big)).join('')}</tr>`).join('') + (S.ft.desc ? '' : t12);
     // crescimento ao ano (primeiro → último) e média
     const first = rows[0], last = rows[rows.length - 1], yrs = (Date.parse(last.pe) - Date.parse(first.pe)) / (365.25 * 864e5);
     const cagr = k => { const a = first[k], b = last[k]; return yrs >= .9 && a > 0 && b > 0 ? (Math.pow(b / a, 1 / yrs) - 1) * 100 : null; };
     const avg = k => { const v = rows.map(r => r[k]).filter(x => x != null && isFinite(x)); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
-    const gRow = `<tr class="ft-foot"><td class="ft-y">Cresc. ao ano</td>${cols.map(c => { if (c[3] !== 'm' && c[0] !== 'eps' && c[0] !== 'px') return '<td></td>'; const v = cagr(c[0]), neutral = ['capex', 'bb', 'div', 'debt', 'cash', 'nd'].includes(c[0]); return v == null ? '<td class="r faint">—</td>' : `<td class="r num ${neutral ? '' : v >= 0 ? 'pos' : 'neg'}">${pctS(v, 1)}</td>`; }).join('')}</tr>`;
+    const gRow = `<tr class="ft-foot"><td class="ft-y">Cresc. ao ano</td>${cols.map(c => { if (c[3] !== 'm' && c[3] !== 's' && c[0] !== 'eps' && c[0] !== 'px') return '<td></td>'; const v = cagr(c[0]), neutral = ['capex', 'bb', 'div', 'debt', 'cash', 'nd'].includes(c[0]); return v == null ? '<td class="r faint">—</td>' : `<td class="r num ${neutral ? '' : v >= 0 ? 'pos' : 'neg'}">${pctS(v, 1)}</td>`; }).join('')}</tr>`;
     const aRow = `<tr class="ft-foot"><td class="ft-y">Média</td>${cols.map(c => { if (c[3] !== 'p' && c[3] !== 'x') return '<td></td>'; const v = avg(c[0]); return v == null ? '<td class="r faint">—</td>' : `<td class="r num">${c[3] === 'p' ? fmtN(v, 1) + '%' : fmtN(v, 2)}</td>`; }).join('')}</tr>`;
     body = `<div class="tbl-wrap ft-wrap"><table class="tbl ft-tbl"><thead>${grpRow}${hdr}</thead><tbody>${trs}</tbody><tfoot>${per === 'A' && rows.length > 1 ? gRow : ''}${aRow}</tfoot></table></div>`;
   }
-  const notes = `<p class="faint ft-note">Fonte: ${B.src === 'CVM' ? 'CVM (DFP e ITR)' : 'SEC (10-K e 10-Q)'}; preços do Yahoo. ${unit}. Capex, recompras e dividendos aparecem negativos porque são saídas de caixa. ${per === 'Q' ? 'No trimestral, cada linha é o trimestre que termina naquele mês; ROE, DL/EBITDA, payout, DY e P/L usam os últimos 12 meses; * = último trimestre do ano fiscal calculado (ano menos os três anteriores). O caixa trimestral só aparece quando a empresa informa o trimestre isolado. ' : ''}${rows.some(r => r.split) ? 'd = valores por ação ajustados por desdobramento. ' : ''}A recompra das empresas americanas vai sendo preenchida aos poucos.</p>`;
+  const notes = `<p class="faint ft-note">Fonte: ${B.src === 'CVM' ? 'CVM (DFP e ITR)' : 'SEC (10-K e 10-Q)'}; preços do Yahoo. ${unit}. Capex, recompras e dividendos aparecem negativos porque são saídas de caixa. ${per === 'Q' ? 'No trimestral, cada linha é o trimestre que termina naquele mês; ROE, DL/EBITDA, payout, DY e P/L usam os últimos 12 meses; * = último trimestre do ano fiscal calculado (ano menos os três anteriores). O caixa trimestral só aparece quando a empresa informa o trimestre isolado. ' : ''}${rows.some(r => r.split) ? 'd = valores por ação ajustados por desdobramento. ' : ''}${per === 'A' ? '12M = últimos 12 meses (4 trimestres somados e preço de hoje), quando há trimestre mais novo que o último ano; c = caixa, D&A e dividendos do último ano. ' : ''}A recompra das empresas americanas vai sendo preenchida aos poucos.</p>`;
   return cpSec('balancos', 'Balanços', `Ano a ano, como nas plataformas de análise · ${unit}`, head + ctl2 + cfg + body + notes);
 }
 function ftCharts(rows, per, ccy) {
   const lab = rows.map(r => ftLabel(r, per)), M = v => v == null ? 0 : +(v / 1e6).toFixed(1), fmtM = v => ccy + ' ' + fmtN(v, 0) + ' mi', yM = v => Math.abs(v) >= 1000 ? fmtN(v / 1000, Math.abs(v) >= 1e4 ? 0 : 1) + ' bi' : fmtN(v, 0) + ' mi';
   const p = (title, html) => `<div class="ft-ch"><h4 class="hb-h4">${title}</h4>${html}</div>`;
+  const eK = per === 'Q' ? 'epsT' : 'eps', bi = rows.findIndex(r => r[eK] > 0 && r.px > 0), ix = (k, r) => bi < 0 || r[k] == null ? null : +(r[k] / rows[bi][k] * 100).toFixed(1);
+  const lc = bi < 0 ? '<p class="faint">Sem lucro por ação positivo e cotação no mesmo período.</p>' : lineChart({labels: lab.slice(bi), series: [{name: 'Lucro por ação' + (per === 'Q' ? ' (12 meses)' : ''), color: 'var(--pos)', values: rows.slice(bi).map(r => ix(eK, r))}, {name: 'Cotação', color: 'var(--s1)', values: rows.slice(bi).map(r => ix('px', r))}], fmt: v => fmtN(v, 0), yFmt: v => fmtN(v, 0), h: 240, area: false});
+  const last = rows[rows.length - 1], gE = bi >= 0 && last[eK] != null ? last[eK] / rows[bi][eK] : null, gP = bi >= 0 && last.px ? last.px / rows[bi].px : null;
+  const lcTxt = gE && gP ? `<p class="ft-read">${gE > 0 && gP > 0 ? (gP > gE * 1.15 ? `Desde ${lab[bi]}, a cotação subiu mais que o lucro por ação (${pctS((gP - 1) * 100, 0)} contra ${pctS((gE - 1) * 100, 0)}): o mercado passou a pagar mais caro por cada real de lucro.` : gP < gE * .87 ? `Desde ${lab[bi]}, o lucro por ação cresceu mais que a cotação (${pctS((gE - 1) * 100, 0)} contra ${pctS((gP - 1) * 100, 0)}): a ação ficou mais barata em relação ao lucro.` : `Desde ${lab[bi]}, cotação e lucro por ação andaram juntos (${pctS((gP - 1) * 100, 0)} e ${pctS((gE - 1) * 100, 0)}).`) : 'O lucro por ação ficou negativo no período.'}</p>` : '';
   return `<div class="ft-charts">
+    <div class="ft-ch ft-wide"><h4 class="hb-h4">Lucro × cotação, partindo de 100</h4>${lc}${lcTxt}</div>
     ${p('Receita e lucro', barChart({labels: lab, series: [{name: 'Receita', color: 'var(--s1)', values: rows.map(r => M(r.rev))}, {name: 'Lucro líquido', color: 'var(--pos)', values: rows.map(r => M(r.ni))}], fmt: fmtM, yFmt: yM, h: 220}))}
     ${p('Margens e ROE', lineChart({labels: lab, series: [{name: 'Mrg. EBITDA', color: 'var(--s1)', values: rows.map(r => r.mebitda == null ? null : +r.mebitda.toFixed(1))}, {name: 'Mrg. líq.', color: 'var(--pos)', values: rows.map(r => r.mrg == null ? null : +r.mrg.toFixed(1))}, {name: 'ROE', color: 'var(--s4)', values: rows.map(r => r.roe == null ? null : +r.roe.toFixed(1))}], fmt: v => fmtN(v, 1) + '%', yFmt: v => fmtN(v, 0) + '%', h: 220}))}
     ${p('Caixa: operações, investimento e caixa livre', barChart({labels: lab, series: [{name: 'FCO', color: 'var(--s1)', values: rows.map(r => M(r.ocf))}, {name: 'Capex', color: 'var(--s2)', values: rows.map(r => M(r.capexS))}, {name: 'FCL', color: 'var(--pos)', values: rows.map(r => M(r.fcl))}], fmt: fmtM, yFmt: yM, h: 220}))}
@@ -13526,6 +13562,32 @@ function ftCharts(rows, per, ccy) {
     ${p('Dívida líquida ÷ EBITDA', lineChart({labels: lab, series: [{name: 'DL/EBITDA', color: 'var(--neg)', values: rows.map(r => r.ndE == null ? null : +r.ndE.toFixed(2))}], fmt: v => fmtN(v, 2) + 'x', yFmt: v => fmtN(v, 1), h: 220}))}
     ${p('Lucro por ação e dividendo por ação', barChart({labels: lab, series: [{name: 'LPA', color: 'var(--s1)', values: rows.map(r => r.eps == null ? 0 : +r.eps.toFixed(2))}, {name: 'Dividendo por ação', color: 'var(--s7)', values: rows.map(r => r.dps == null ? 0 : +r.dps.toFixed(2))}], fmt: v => ccy + ' ' + fmtN(v, 2), yFmt: v => fmtN(v, 1), h: 220}))}
   </div>`;
+}
+/* faixas de múltiplos: cada ano, média, mínimo, máximo e o hoje */
+function ftMultiples(sym, rows, per, T12) {
+  const me = (D().screener || []).find(x => x.symbol === sym) || {}, lab = rows.map(r => ftLabel(r, per));
+  const M = [
+    ['pl', 'P/L', me.pe > 0 ? N(me.pe) : T12?.pl, true, v => v > 0 && v < 150],
+    ['pvp', 'P/VP', me.pb > 0 ? N(me.pb) : T12?.pvp, true, v => v > 0 && v < 60],
+    ['ev', 'EV/EBITDA', T12?.ev ?? null, true, v => v > 0 && v < 100],
+    ['dy', 'Dividend yield', me.dy != null ? N(me.dy) : T12?.dy, false, v => v >= 0 && v < 40]];
+  const out = [], tbl = [];
+  for (const [k, l, now, lowCheap, ok] of M) {
+    const vals = rows.map(r => r[k] != null && ok(r[k]) ? +r[k].toFixed(2) : null), v = vals.filter(x => x != null);
+    if (v.length < 3) continue;
+    const avg = v.reduce((a, b) => a + b, 0) / v.length, srt = [...v].sort((a, b) => a - b), med = srt[Math.floor(srt.length / 2)], mn = srt[0], mx = srt[srt.length - 1];
+    const f = k === 'dy' ? (x => fmtN(x, 1) + '%') : (x => fmtN(x, 1) + 'x');
+    const hasNow = now != null && isFinite(now) && ok(now);
+    const L2 = hasNow ? [...lab, 'Hoje'] : lab, V2 = hasNow ? [...vals, +now.toFixed(2)] : vals;
+    const cheaper = hasNow ? v.filter(x => lowCheap ? x > now : x < now).length / v.length * 100 : null;
+    const vs = hasNow ? (now / avg - 1) * 100 : null;
+    const read = !hasNow ? 'Sem o valor de hoje.' : cheaper >= 75 ? `Hoje está entre os mais baratos do período: mais barato que ${fmtN(cheaper, 0)}% dos ${per === 'Q' ? 'trimestres' : 'anos'}.` : cheaper <= 25 ? `Hoje está entre os mais caros do período: só ${fmtN(cheaper, 0)}% dos ${per === 'Q' ? 'trimestres' : 'anos'} foram mais caros.` : `Hoje está perto do normal da empresa (${vs >= 0 ? '+' : ''}${fmtN(vs, 0)}% contra a média).`;
+    const xtra = k === 'dy' && hasNow && now > mx * 1.1 ? ' O rendimento de hoje passa do maior do período: pode incluir proventos extraordinários, que não se repetem todo ano (muitas empresas brasileiras anteciparam dividendos em dez/2025, antes da nova tributação).' : k === 'pl' && hasNow && now < mn * .9 ? ' P/L abaixo do menor do período: confira se o lucro de 12 meses tem algum ganho que não se repete.' : '';
+    out.push(`<div class="ft-ch"><h4 class="hb-h4">${l}</h4>${lineChart({labels: L2, series: [{name: l, color: k === 'dy' ? 'var(--s7)' : 'var(--s1)', values: V2}, {name: 'Média ' + fmtN(avg, 1), color: 'var(--ink-3)', dash: true, values: V2.map(() => +avg.toFixed(2))}], overlay: {values: V2.map(x => x ?? avg), hilo: true, fmt: f}, fmt: f, yFmt: x => fmtN(x, 1), h: 220, area: false, periods: false})}<p class="ft-read">${read}${xtra}</p></div>`);
+    tbl.push(`<tr><td>${l}</td><td class="r num"><b>${hasNow ? f(now) : '—'}</b></td><td class="r num">${f(avg)}</td><td class="r num">${f(med)}</td><td class="r num">${f(mn)}</td><td class="r num">${f(mx)}</td><td class="r num ${vs == null ? '' : (lowCheap ? vs < 0 : vs > 0) ? 'pos' : 'neg'}">${vs == null ? '—' : (vs >= 0 ? '+' : '') + fmtN(vs, 0) + '%'}</td><td class="r num">${cheaper == null ? '—' : fmtN(cheaper, 0) + '%'}</td></tr>`);
+  }
+  if (!out.length) return '<p class="faint">Poucos anos com preço e balanço para montar as faixas.</p>';
+  return `<div class="tbl-wrap"><table class="tbl ft-mtbl"><thead><tr><th>Múltiplo</th><th class="r">Hoje</th><th class="r">Média</th><th class="r">Mediana</th><th class="r">Mínimo</th><th class="r">Máximo</th><th class="r">Hoje × média</th><th class="r" ${tipAttr('Mais barato que', 'Em quantos dos períodos da tabela o múltiplo esteve mais caro que hoje. No DY, mais barato = rendimento maior.', '')}>Mais barato que</th></tr></thead><tbody>${tbl.join('')}</tbody></table></div><div class="ft-charts">${out.join('')}</div><p class="faint ft-note">Cada ponto usa o preço no fim do período e o lucro, patrimônio, EBITDA e dividendos de 12 meses. "Hoje" usa a cotação atual. Anos com prejuízo e valores fora da curva ficam de fora. Olhar para trás não garante o futuro: um múltiplo baixo pode ser oportunidade ou um negócio que piorou.</p>`;
 }
 function ftCsv(sym) {
   const per = S.ft.per, B = ftBuild(sym, per); if (!B) return;
@@ -13581,6 +13643,8 @@ document.addEventListener('change', e => {
 .ft-tbl sup{font-size:.62rem;color:var(--ink-3);margin-left:2px}
 .ft-tbl .ft-ok{color:var(--pos);background:color-mix(in srgb,var(--pos) 10%,transparent)}.ft-tbl .ft-mid{color:#D59A3A}.ft-tbl .ft-bad{color:var(--neg);background:color-mix(in srgb,var(--neg) 10%,transparent)}
 .ft-tbl tfoot td{border-top:2px solid var(--line);font-size:.78rem;background:var(--surface-2)}.ft-tbl tfoot .ft-y{background:var(--surface-2)}
+.ft-tbl .ft-ttm td{background:color-mix(in srgb,var(--s1) 9%,var(--surface));font-weight:600}.ft-tbl .ft-ttm .ft-y span{font-weight:400;font-size:.7rem;color:var(--ink-3);margin-left:4px}
+.ft-ch.ft-wide{grid-column:1/-1}.ft-read{font-size:.82rem;color:var(--ink-2);margin:6px 0 0}.ft-mtbl{margin-bottom:14px}
 .ft-note{font-size:.72rem;margin:8px 0 0}
 .ft-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 @media (max-width:860px){.ft-charts{grid-template-columns:minmax(0,1fr)}.ft-cfg{grid-template-columns:repeat(2,minmax(0,1fr))}}
