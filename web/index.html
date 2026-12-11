@@ -1479,7 +1479,7 @@ const S = { d: null, month: monthStart(today()), view: 'inicio', f: {q: '', type
 const VIEWS = [
   ['inicio', 'Visão geral', 'home'], ['caixa', 'Fluxo de caixa', 'flow'], ['agenda', 'Agenda', 'calendar'], ['lancamentos', 'Lançamentos', 'list'], ['contas', 'Contas e saldos', 'wallet'],
   ['cartoes', 'Cartões', 'card'], ['consumo', 'Contas de consumo', 'zap'], ['dividas', 'Dívidas', 'debt'], ['renda', 'Histórico de renda', 'briefcase'],
-  ['investimentos', 'Visão dos investimentos', 'pie'], ['bolsa', 'Bolsa cara ou barata', 'trendup'], ['proventos', 'Calendário de proventos', 'calendar'], ['compensa', 'Onde está compensando', 'scale'], ['populares', 'Mais populares', 'users'], ['etfs', 'Comparar ETFs', 'pie'], ['acoes', 'Comparar ações', 'calc'], ['indices', 'Comparar índices', 'trendup'], ['cenarios', 'E se…', 'spark'], ['habitos', 'Hábitos e cofrinho', 'flame'], ['setores', 'Setores e segmentos', 'pie'], ['juros', 'Juros: o que o mercado espera', 'landmark'], ['commodities', 'Commodities', 'flame'], ['paises', 'Países lado a lado', 'globe'], ['patrimonio', 'Patrimônio global', 'globe'], ['b3', 'Histórico na B3', 'bank'], ['metas', 'Metas', 'target'], ['dolar', 'Investir em dólar', 'swap'], ['cripto', 'Cripto', 'coins'], ['avisos', 'Avisos no celular', 'bell'], ['documentos', 'Documentos', 'file'], ['acompanhando', 'Acompanhando', 'eye'], ['mercados', 'Mercados', 'trendup'], ['radar', 'Oportunidades', 'radar'], ['analise', 'Centro de análise', 'calc'], ['resultado', 'Dossiê da empresa', 'pie'], ['impostos', 'Impostos', 'landmark'], ['consultor', 'Consultor IA', 'spark'], ['ajustes', 'Ajustes', 'gear']
+  ['investimentos', 'Visão dos investimentos', 'pie'], ['bolsa', 'Bolsa cara ou barata', 'trendup'], ['proventos', 'Calendário de proventos', 'calendar'], ['compensa', 'Onde está compensando', 'scale'], ['populares', 'Mais populares', 'users'], ['notas', 'Notas por fator', 'target'], ['etfs', 'Comparar ETFs', 'pie'], ['acoes', 'Comparar ações', 'calc'], ['indices', 'Comparar índices', 'trendup'], ['cenarios', 'E se…', 'spark'], ['habitos', 'Hábitos e cofrinho', 'flame'], ['setores', 'Setores e segmentos', 'pie'], ['juros', 'Juros: o que o mercado espera', 'landmark'], ['commodities', 'Commodities', 'flame'], ['paises', 'Países lado a lado', 'globe'], ['patrimonio', 'Patrimônio global', 'globe'], ['b3', 'Histórico na B3', 'bank'], ['metas', 'Metas', 'target'], ['dolar', 'Investir em dólar', 'swap'], ['cripto', 'Cripto', 'coins'], ['avisos', 'Avisos no celular', 'bell'], ['documentos', 'Documentos', 'file'], ['acompanhando', 'Acompanhando', 'eye'], ['mercados', 'Mercados', 'trendup'], ['radar', 'Oportunidades', 'radar'], ['analise', 'Centro de análise', 'calc'], ['resultado', 'Dossiê da empresa', 'pie'], ['impostos', 'Impostos', 'landmark'], ['consultor', 'Consultor IA', 'spark'], ['ajustes', 'Ajustes', 'gear']
 ];
 const PM = {pix: 'Pix', debito: 'Débito', credito_vista: 'Crédito à vista', credito_parcelado: 'Crédito parcelado', boleto: 'Boleto', debito_automatico: 'Débito automático', transferencia: 'Transferência', dinheiro: 'Dinheiro'};
 const KIND_ACC = {conta_corrente: 'Conta corrente', poupanca: 'Reserva/poupança', corretora: 'Corretora', conta_global: 'Conta global', carteira_cripto: 'Carteira cripto', exchange: 'Exchange', protocolo_defi: 'Protocolo DeFi', dinheiro: 'Dinheiro'};
@@ -1544,7 +1544,7 @@ function render() {
   $('#mkt-txt').innerHTML = fx ? `PTAX ${dm(fx.date)}: R$ ${fmtN(fx.sell, 4)}${mk ? ' · cotações ' + new Date(mk).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) : ''}` : '';
   const isDemo = (D().accounts || []).some(a => a.name === 'Inter · Conta Corrente') && (D().cards || []).some(c => c.name === 'Inter Black' && c.last_digits === '4821');
   $('#banner-slot').innerHTML = isDemo && S.view !== 'ajustes' ? `<div class="banner" style="margin-bottom:18px">${ic('info')}<span><b>Você está vendo dados de demonstração.</b> PTAX e cotações são reais; contas, cartões e lançamentos são exemplos.</span><button class="btn sm" data-act="goto-reset">Começar com meus dados</button></div>` : '';
-  const fn = {investimentos: typeof vInvest === 'function' ? vInvest : vHome, bolsa: typeof vBolsa === 'function' ? vBolsa : vHome, proventos: typeof vProventos === 'function' ? vProventos : vHome, paises: typeof vPaises === 'function' ? vPaises : vHome, compensa: typeof vCompensa === 'function' ? vCompensa : vHome, setores: typeof vSetores === 'function' ? vSetores : vHome, acompanhando: typeof vAcompanhando === 'function' ? vAcompanhando : vHome, populares: typeof vPopulares === 'function' ? vPopulares : vHome, etfs: typeof vEtfs === 'function' ? vEtfs : vHome, acoes: typeof vAcoes === 'function' ? vAcoes : vHome, indices: typeof vIndices === 'function' ? vIndices : vHome, cenarios: typeof vCenarios === 'function' ? vCenarios : vHome, habitos: typeof vHabitos === 'function' ? vHabitos : vHome, cripto: typeof vCripto === 'function' ? vCripto : vHome, avisos: typeof vAvisos === 'function' ? vAvisos : vHome, juros: typeof vJuros === 'function' ? vJuros : vHome, commodities: typeof vCommodities === 'function' ? vCommodities : vHome, documentos: typeof vDocs === 'function' ? vDocs : vHome, contas: vAccounts, resultado: vFlow, inicio: vHome, caixa: vCash, agenda: vAgenda, lancamentos: vTx, cartoes: vCards, consumo: vUtil, dividas: vDebts, renda: vIncome, b3: vB3, patrimonio: vWealth, metas: vGoals, dolar: vDollar, mercados: vMarkets, radar: vRadar, analise: vAnalysis, impostos: vTax, consultor: vAI, ajustes: vSettings}[S.view] || vHome;
+  const fn = {investimentos: typeof vInvest === 'function' ? vInvest : vHome, bolsa: typeof vBolsa === 'function' ? vBolsa : vHome, proventos: typeof vProventos === 'function' ? vProventos : vHome, paises: typeof vPaises === 'function' ? vPaises : vHome, compensa: typeof vCompensa === 'function' ? vCompensa : vHome, setores: typeof vSetores === 'function' ? vSetores : vHome, acompanhando: typeof vAcompanhando === 'function' ? vAcompanhando : vHome, populares: typeof vPopulares === 'function' ? vPopulares : vHome, notas: typeof vNotas === 'function' ? vNotas : vHome, etfs: typeof vEtfs === 'function' ? vEtfs : vHome, acoes: typeof vAcoes === 'function' ? vAcoes : vHome, indices: typeof vIndices === 'function' ? vIndices : vHome, cenarios: typeof vCenarios === 'function' ? vCenarios : vHome, habitos: typeof vHabitos === 'function' ? vHabitos : vHome, cripto: typeof vCripto === 'function' ? vCripto : vHome, avisos: typeof vAvisos === 'function' ? vAvisos : vHome, juros: typeof vJuros === 'function' ? vJuros : vHome, commodities: typeof vCommodities === 'function' ? vCommodities : vHome, documentos: typeof vDocs === 'function' ? vDocs : vHome, contas: vAccounts, resultado: vFlow, inicio: vHome, caixa: vCash, agenda: vAgenda, lancamentos: vTx, cartoes: vCards, consumo: vUtil, dividas: vDebts, renda: vIncome, b3: vB3, patrimonio: vWealth, metas: vGoals, dolar: vDollar, mercados: vMarkets, radar: vRadar, analise: vAnalysis, impostos: vTax, consultor: vAI, ajustes: vSettings}[S.view] || vHome;
   for (const k in CH) delete CH[k];
   const first = !S.seen[S.view];
   $('#view').innerHTML = fn();
@@ -9321,13 +9321,13 @@ const HUBS = {
   renda: {label: 'Renda e impostos', icon: 'briefcase', views: ['renda', 'impostos']},
   patrimonio: {label: 'Meu patrimônio', icon: 'pie', views: ['investimentos', 'patrimonio', 'dolar', 'cripto', 'b3']},
   mercado: {label: 'Mercado hoje', icon: 'trendup', views: ['mercados', 'juros', 'commodities', 'paises', 'bolsa']},
-  investir: {label: 'Onde investir', icon: 'radar', views: ['radar', 'populares', 'compensa', 'setores', 'proventos']},
+  investir: {label: 'Onde investir', icon: 'radar', views: ['radar', 'populares', 'notas', 'compensa', 'setores', 'proventos']},
   empresas: {label: 'Empresas', icon: 'calc', views: ['resultado', 'analise', 'acoes', 'etfs', 'indices']}};
 const NAV_TREE = [['Dia a dia', ['inicio', '@dinheiro', '@contas', '@planos', '@renda']], ['Patrimônio', ['@patrimonio']],
   ['Mercado', ['@mercado', '@investir', 'acompanhando', '@empresas']], ['Ferramentas', ['documentos', 'avisos', 'consultor', 'ajustes']]];
 const SUB_LABEL = {caixa: 'Fluxo de caixa', agenda: 'Agenda', lancamentos: 'Lançamentos', contas: 'Contas', cartoes: 'Todos os cartões', consumo: 'Contas de consumo',
   dividas: 'Dívidas', metas: 'Metas', renda: 'Histórico de renda', impostos: 'Impostos', investimentos: 'Investimentos', patrimonio: 'Patrimônio global', dolar: 'Investir em dólar', cripto: 'Cripto',
-  b3: 'Histórico na B3', mercados: 'Mercados', juros: 'Juros', commodities: 'Commodities', paises: 'Países', bolsa: 'Bolsa cara ou barata', radar: 'Oportunidades', populares: 'Mais populares',
+  b3: 'Histórico na B3', mercados: 'Mercados', juros: 'Juros', commodities: 'Commodities', paises: 'Países', bolsa: 'Bolsa cara ou barata', radar: 'Oportunidades', populares: 'Mais populares', notas: 'Notas por fator',
   compensa: 'Onde está compensando', setores: 'Setores', proventos: 'Calendário de proventos', resultado: 'Dossiê da empresa', analise: 'Centro de análise', etfs: 'Comparar ETFs', acoes: 'Comparar ações', indices: 'Comparar índices', cenarios: 'E se…', habitos: 'Hábitos e cofrinho'};
 const hubOf = v => Object.keys(HUBS).find(h => HUBS[h].views.includes(v)) || null;
 const hubLast = () => { try { return JSON.parse(localStorage.getItem('wsf-hub-last') || '{}'); } catch (e) { return {}; } };
@@ -13648,4 +13648,159 @@ document.addEventListener('change', e => {
 .ft-note{font-size:.72rem;margin:8px 0 0}
 .ft-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 @media (max-width:860px){.ft-charts{grid-template-columns:minmax(0,1fr)}.ft-cfg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<script>
+/* ================= v9.41: notas por fator (método do Seeking Alpha) =================
+   Ações e REITs: Valor, Crescimento, Rentabilidade, Momento e Revisões; ETFs: Momento, Custos, Dividendos, Risco e Liquidez.
+   Cada métrica vira percentil contra o mesmo setor e país; o fator é a média, de novo em percentil (0 a 100), e a letra vai de A+ a F.
+   Foto diária em factor_grades (fn_factor_run e fn_etf_grades às 20:20), estimativas dos analistas em est_data. Não é recomendação. */
+S.fg = S.fg || {};
+const FG_LET = [[95, 'A+'], [88, 'A'], [80, 'A-'], [72, 'B+'], [64, 'B'], [56, 'B-'], [48, 'C+'], [40, 'C'], [32, 'C-'], [24, 'D+'], [16, 'D'], [8, 'D-'], [0, 'F']];
+const fgLetter = v => v == null || !isFinite(v) ? '—' : FG_LET.find(([t]) => v >= t)[1];
+const fgTone = v => v == null ? 'na' : v >= 80 ? 'a' : v >= 56 ? 'b' : v >= 32 ? 'c' : v >= 8 ? 'd' : 'f';
+const FG_FACT = {
+  val: ['Valor', 'Quão barata está contra as empresas do mesmo setor, pelo lucro, patrimônio, caixa livre e dividendos.'],
+  gro: ['Crescimento', 'Quanto a receita e o lucro cresceram no último ano e em 5 anos, contra o setor.'],
+  prof: ['Rentabilidade', 'Quanto a empresa ganha sobre o que tem e sobre o que vende, e com que regularidade.'],
+  mom: ['Momento', 'Como a cotação andou em 3, 6, 9 e 12 meses, contra o setor.'],
+  rev: ['Revisões', 'Se os analistas estão subindo ou baixando o lucro esperado nos últimos 30 e 90 dias.'],
+  cost: ['Custos', 'Taxa de administração contra os outros ETFs do mesmo mercado.'],
+  divg: ['Dividendos', 'Quanto distribui e há quantos anos.'],
+  risk: ['Risco', 'Oscilação, maior queda e beta em relação ao mercado: nota alta = mais estável.'],
+  liq: ['Liquidez', 'Valor negociado por dia e patrimônio do fundo.']
+};
+const FG_STOCK = ['val', 'gro', 'prof', 'mom', 'rev'], FG_ETF = ['mom', 'cost', 'divg', 'risk', 'liq'];
+// [fator, rótulo, formato]
+const FG_MET = {
+  ey: ['val', 'Lucro ÷ preço (inverso do P/L)', 'p'], bky: ['val', 'Patrimônio ÷ preço (inverso do P/VP)', 'p'], fcy: ['val', 'Caixa livre ÷ preço', 'p'], ffy: ['val', 'FFO ÷ preço', 'p'], dy: ['val', 'Dividend yield', 'p'],
+  rev_cagr: ['gro', 'Receita ao ano (até 5 anos)', 'g'], eps_cagr: ['gro', 'Lucro ao ano (até 5 anos)', 'g'], rev_yoy: ['gro', 'Receita no último ano', 'g'], ni_yoy: ['gro', 'Lucro no último ano', 'g'],
+  roe: ['prof', 'ROE', 'p'], margin: ['prof', 'Margem líquida', 'p'], ebm: ['prof', 'Margem EBITDA', 'p'], roa: ['prof', 'ROA (lucro ÷ ativos)', 'p'], fcm: ['prof', 'Margem de caixa livre', 'p'], nip: ['prof', 'Anos com lucro', 'p0'],
+  m3: ['mom', 'Cotação em 3 meses', 'g'], m6: ['mom', 'Cotação em 6 meses', 'g'], m9: ['mom', 'Cotação em 9 meses', 'g'], m12: ['mom', 'Cotação em 12 meses', 'g'],
+  r30: ['rev', 'Lucro esperado: mudança em 30 dias', 'g'], r90: ['rev', 'Lucro esperado: mudança em 90 dias', 'g'], rbal: ['rev', 'Saldo das revisões em 30 dias (para cima − para baixo, % do total)', 'g0'],
+  fee: ['cost', 'Taxa de administração ao ano', 'p2'], dyr: ['divg', 'Anos pagando (dos últimos 5)', 'n'],
+  vol: ['risk', 'Oscilação em 1 ano (volatilidade)', 'p'], dd: ['risk', 'Maior queda em 1 ano', 'g'], beta: ['risk', 'Beta (3 anos)', 'x'], lq: ['liq', 'Negociado por dia', 'm'], aum: ['liq', 'Patrimônio do fundo', 'm']
+};
+function fgFmt(f, v, cur) {
+  if (v == null || !isFinite(v)) return '—';
+  if (f === 'p') return fmtN(v, 1) + '%'; if (f === 'p0') return fmtN(v, 0) + '%'; if (f === 'p2') return fmtN(v, 2) + '%';
+  if (f === 'g') return pctS(v, 1); if (f === 'g0') return (v > 0 ? '+' : '') + fmtN(v, 0) + '%'; if (f === 'x') return fmtN(v, 2); if (f === 'n') return fmtN(v, 0);
+  if (f === 'm') return (cur || '') + ' ' + shortN(v); return fmtN(v, 2);
+}
+async function fgLoad(sym) {
+  if (S.fg[sym]) return S.fg[sym]; S.fg[sym] = {loading: true};
+  try { S.fg[sym] = await DB.action('factor_get', {symbol: sym}) || {}; } catch (e) { S.fg[sym] = {error: friendly(e)}; }
+  if (S.view === 'resultado' && typeof cpRR === 'function') cpRR(); else if (S.view === 'analise') { const y = window.scrollY; render(); window.scrollTo(0, y); }
+  return S.fg[sym];
+}
+const fgBadge = (v, big) => `<span class="fgb fg-${fgTone(v)}${big ? ' big' : ''}" title="${v == null ? 'Sem dados suficientes' : 'Percentil ' + fmtN(v, 0) + ' de 100 no setor'}">${fgLetter(v)}</span>`;
+function fgPeerName(peer) { const [r, s] = String(peer || '').split(':'); return `${s === 'ETF' ? 'ETFs' : s === 'acao' ? 'ações de setores pequenos' : s === 'reit' ? 'REITs' : s} ${r === 'BR' ? 'do Brasil' : 'dos EUA'}`; }
+/* painel principal (página da empresa e ETF no Centro de análise) */
+function fgPanel(sym, opts = {}) {
+  const G = S.fg[sym]; if (!G) setTimeout(() => fgLoad(sym), 0);
+  if (!G || G.loading) return '<div class="skel" style="height:220px"></div>';
+  if (G.error) return `<div class="banner">${ic('alert', 18)}<span>${esc(G.error)}</span></div>`;
+  const n = G.nota; if (!n) return `<p class="faint">Ainda sem notas para ${esc(sym)}: entram ações e REITs com liquidez e ETFs acompanhados pela plataforma.</p>`;
+  const etf = n.kind === 'etf', facts = etf ? FG_ETF : FG_STOCK, med = G.med || {}, M = n.metrics || {}, cur = isBR(sym) ? 'R$' : 'US$';
+  const best = facts.filter(f => n[f] != null).sort((a, b) => n[b] - n[a]), hi = best[0], lo = best[best.length - 1];
+  const read = n.overall == null ? 'Dados insuficientes para a nota geral (precisa de pelo menos 3 fatores).'
+    : `${n.overall >= 72 ? 'Está entre as melhores' : n.overall >= 48 ? 'Fica no meio' : 'Fica entre as mais fracas'} de ${esc(fgPeerName(n.peer))} no conjunto dos fatores${G.rank ? ` (${G.rank.pos}º de ${G.rank.de})` : ''}. ${hi ? `Ponto mais forte: ${FG_FACT[hi][0].toLowerCase()} (${fgLetter(n[hi])})` : ''}${lo && lo !== hi ? `; mais fraco: ${FG_FACT[lo][0].toLowerCase()} (${fgLetter(n[lo])}).` : '.'}`;
+  const cards = facts.map(f => `<button type="button" class="fg-card${S.fgSel === f ? ' on' : ''}" data-fg-f="${f}" aria-pressed="${S.fgSel === f}">${fgBadge(n[f])}<span class="fg-cn">${FG_FACT[f][0]}</span><span class="fg-bar"><i style="width:${n[f] == null ? 0 : Math.max(3, n[f])}%" class="fg-${fgTone(n[f])}"></i></span><span class="fg-sc">${n[f] == null ? 'sem dados' : fmtN(n[f], 0) + '/100'}</span></button>`).join('');
+  const sel = S.fgSel && facts.includes(S.fgSel) ? [S.fgSel] : facts;
+  const rows = sel.map(f => {
+    const ms = Object.entries(FG_MET).filter(([k, d]) => d[0] === f && (M[k] || etf && k === 'dy' && f === 'divg'));
+    const list = ms.length ? ms : [];
+    const extra = f === 'divg' && M.dy ? [['dy', ['divg', 'Dividend yield', 'p']]] : [];
+    const all = [...list.filter(([k]) => !(f === 'divg' && k === 'dy')), ...extra];
+    if (!all.length) return `<tr class="fg-gh"><td colspan="4">${FG_FACT[f][0]} <span class="faint">· sem métricas suficientes</span></td></tr>`;
+    return `<tr class="fg-gh"><td colspan="4">${fgBadge(n[f])} ${FG_FACT[f][0]} <span class="faint">${FG_FACT[f][1]}</span></td></tr>` + all.map(([k, d]) => {
+      const m = M[k]; if (!m) return ''; const [v, pr, cn] = m, md = med[k];
+      return `<tr><td>${esc(d[1])}</td><td class="r num"><b>${fgFmt(d[2], N(v), cur)}</b></td><td class="r num faint">${md != null ? fgFmt(d[2], N(md), cur) : '—'}</td><td><span class="fg-pct" title="Melhor que ${fmtN(N(pr), 0)}% de ${cn}"><i style="width:${Math.max(2, N(pr))}%" class="fg-${fgTone(N(pr))}"></i></span><span class="faint fg-pn">${fmtN(N(pr), 0)}</span></td></tr>`;
+    }).join('');
+  }).join('');
+  const H = (G.hist || []).filter(h => h[1] != null);
+  const hist = H.length >= 2 ? lineChart({labels: H.map(h => new Date(h[0] + 'T12:00').toLocaleDateString('pt-BR', {day: '2-digit', month: 'short'})), series: [{name: 'Nota geral', color: 'var(--s1)', values: H.map(h => h[1])}, ...(etf ? [] : [{name: 'Valor', color: 'var(--s7)', values: H.map(h => h[2]), dash: true}, {name: 'Momento', color: 'var(--s4)', values: H.map(h => h[5]), dash: true}])], fmt: v => fmtN(v, 0), yFmt: v => fmtN(v, 0), h: 200, area: false})
+    : `<p class="faint fg-hist0">O histórico das notas começou em 11/12/2026: cada dia ganha um ponto (notas calculadas às 20:20). Em alguns dias aparece aqui a linha de cada fator.</p>`;
+  return `<div class="fg">
+    <div class="fg-top">${fgBadge(n.overall, true)}<div><div class="fg-ov">Nota geral <b>${n.overall == null ? '—' : fmtN(n.overall, 0)}</b><span class="faint">/100</span></div><p class="fg-read">${read}</p></div></div>
+    <div class="fg-cards" role="group" aria-label="Fatores">${cards}</div>
+    <div class="tbl-wrap"><table class="tbl fg-tbl"><thead><tr><th>${S.fgSel ? `<button type="button" class="link" data-fg-f="">Todos os fatores</button>` : 'Métrica'}</th><th class="r">${esc(etf ? sym : sym.replace('.SA', ''))}</th><th class="r">Mediana do grupo</th><th>Melhor que…</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="fg-hist"><h4 class="hb-h4">Histórico das notas</h4>${hist}</div>
+    <p class="faint ft-note">Cada métrica vira um percentil (0 a 100) contra ${esc(fgPeerName(n.peer))} (${n.n_peers}); o fator é a média das métricas, posta de novo em percentil. Letras: A+ a partir de 95, A 88, A- 80, B+ 72, B 64, B- 56, C+ 48, C 40, C- 32, D+ 24, D 16, D- 8, F abaixo. Nota geral = ${etf ? 'Momento 25%, Custos 25%, Risco 20%, Liquidez 20%, Dividendos 10%' : 'Rentabilidade 25%, Valor 20%, Momento 20%, Revisões 20%, Crescimento 15%'}, só com os fatores disponíveis. Atualizado em ${new Date(n.day + 'T12:00').toLocaleDateString('pt-BR')}. Mostra a posição contra os pares, não é recomendação de compra ou venda.</p>
+  </div>`;
+}
+/* estimativas dos analistas: tendência e revisões (aparece com as notas das ações) */
+function fgEst(sym) {
+  const E = S.fg[sym]?.est; if (!E || !(E.trend || []).length) return '';
+  const nm = {'0q': 'Trimestre atual', '+1q': 'Próximo trimestre', '0y': 'Ano fiscal atual', '+1y': 'Próximo ano fiscal'}, cur = isBR(sym) ? 'R$' : 'US$';
+  const ch = (a, b) => a != null && b ? pctS((a / b - 1) * 100 * Math.sign(b), 1) : '—', cl = (a, b) => a != null && b ? ((a / b - 1) * Math.sign(b) >= 0 ? 'pos' : 'neg') : '';
+  const rows = E.trend.map(t => `<tr><td>${nm[t.p] || t.p}${t.end ? ` <span class="faint">até ${new Date(t.end + 'T12:00').toLocaleDateString('pt-BR', {month: 'short', year: 'numeric'})}</span>` : ''}</td><td class="r num"><b>${t.eps != null ? cur + ' ' + fmtN(t.eps, 2) : '—'}</b></td><td class="r num faint">${t.lo != null ? fmtN(t.lo, 2) + ' a ' + fmtN(t.hi, 2) : '—'}</td><td class="r num ${cl(t.eps, t.d30)}">${ch(t.eps, t.d30)}</td><td class="r num ${cl(t.eps, t.d90)}">${ch(t.eps, t.d90)}</td><td class="r num"><span class="pos">${t.up30 ?? 0}↑</span> <span class="neg">${t.dn30 ?? 0}↓</span></td><td class="r num">${t.n ?? '—'}</td><td class="r num">${t.g != null ? pctS(t.g * 100, 1) : '—'}</td></tr>`).join('');
+  return `<div class="fg-est"><h4 class="hb-h4">O que os analistas esperam do lucro por ação</h4><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Período</th><th class="r">LPA esperado</th><th class="r">Faixa</th><th class="r">Em 30 dias</th><th class="r">Em 90 dias</th><th class="r">Revisões (30 dias)</th><th class="r">Analistas</th><th class="r">Cresc. esperado</th></tr></thead><tbody>${rows}</tbody></table></div><p class="faint ft-note">Média das estimativas reunidas pelo Yahoo Finance. "Em 30 dias" = quanto a média mudou no período. Estimativa não é garantia.</p></div>`;
+}
+/* página da empresa: seção "Notas" logo depois do topo */
+const _cpPageV941 = cpPage;
+cpPage = function (sym) {
+  let h = _cpPageV941.apply(this, arguments);
+  const kind = typeof cpKind === 'function' ? cpKind(sym) : 'acao'; if (kind === 'fii') return h;
+  const sec = cpSec('notas', 'Notas por fator', 'Como a empresa se compara com o mesmo setor em cinco fatores, de A+ a F.', fgPanel(sym) + fgEst(sym));
+  const at = h.indexOf('<section class="cp-sec" id="cp-preco"');
+  if (at > 0) h = h.slice(0, at) + sec + h.slice(at);
+  return h.replace('<button type="button" data-cp-go="preco">', '<button type="button" data-cp-go="notas">Notas</button><button type="button" data-cp-go="preco">');
+};
+/* Centro de análise: notas do ETF */
+const _vAnalysisV941 = vAnalysis;
+vAnalysis = function () {
+  const h = _vAnalysisV941.apply(this, arguments), F = S.an;
+  if (!F || F.error || F._sym !== S.anSym || F.kind !== 'etf') return h;
+  const sym = String(F.symbol || S.anSym || '').toUpperCase();
+  return h + `<div class="panel"><h3 style="margin-top:0">Notas do ${esc(sym.replace('.SA', ''))}</h3><p class="faint" style="margin-top:-6px">Contra os ETFs do mesmo mercado, em cinco fatores.</p>${fgPanel(sym)}</div>`;
+};
+/* aba "Notas por fator" em Onde investir */
+S.fgTop = S.fgTop || {}; S.fgList = S.fgList || {kind: 'acao', sort: 'o', q: ''};
+async function fgTopLoad(k) { if (S.fgTop[k]) return; S.fgTop[k] = {loading: true}; const [r, kind] = k.split('|'); try { S.fgTop[k] = {rows: await DB.action('factor_top', {region: r, kind, limit: 300}) || []}; } catch (e) { S.fgTop[k] = {error: friendly(e)}; } if (S.view === 'notas') render(); }
+function vNotas() {
+  const L = S.fgList, k = S.ctry + '|' + L.kind, T = S.fgTop[k]; if (!T) setTimeout(() => fgTopLoad(k), 0);
+  const etf = L.kind === 'etf', facts = etf ? FG_ETF : FG_STOCK, key = {val: 'v', gro: 'g', prof: 'p', mom: 'm', rev: 'r', cost: 'c', divg: 'd', risk: 'k', liq: 'l'};
+  const head = `<div class="ft-bar"><div class="seg" role="group" aria-label="Tipo">${[['acao', 'Ações e REITs'], ['etf', 'ETFs']].map(([v, l]) => `<button type="button" data-fgl-kind="${v}" aria-pressed="${L.kind === v}">${l}</button>`).join('')}</div>
+    <input class="inp" style="max-width:220px" placeholder="Filtrar por ticker, nome ou setor" data-fgl-q value="${esc(L.q)}"></div>`;
+  let body;
+  if (!T || T.loading) body = '<div class="skel" style="height:420px"></div>';
+  else if (T.error) body = `<div class="banner">${ic('alert', 18)}<span>${esc(T.error)}</span></div>`;
+  else {
+    const q = L.q.trim().toLowerCase(); let rows = T.rows.filter(r => !q || (r.s + ' ' + (r.n || '') + ' ' + (r.peer || '')).toLowerCase().includes(q));
+    const sk = L.sort; rows = rows.slice().sort((a, b) => (b[sk] ?? -1) - (a[sk] ?? -1));
+    const th = (c, l) => `<th class="r"><button type="button" class="link${sk === c ? ' on' : ''}" data-fgl-sort="${c}">${l}${sk === c ? ' ↓' : ''}</button></th>`;
+    body = `<div class="tbl-wrap"><table class="tbl fg-list"><thead><tr><th>#</th><th>Ativo</th>${etf ? '' : '<th>Setor</th>'}${th('o', 'Geral')}${facts.map(f => th(key[f], FG_FACT[f][0])).join('')}</tr></thead><tbody>
+      ${rows.slice(0, 150).map((r, i) => `<tr data-act="analyze" data-s="${esc(r.s)}" style="cursor:pointer"><td class="faint num">${i + 1}</td><td><b>${esc(r.s.replace('.SA', ''))}</b> <span class="faint">${esc((r.n || '').slice(0, 34))}</span></td>${etf ? '' : `<td class="faint">${esc(r.peer === 'acao' || r.peer === 'reit' ? 'Outros setores' : r.peer || '')}</td>`}<td class="r">${fgBadge(r.o)}</td>${facts.map(f => `<td class="r">${fgBadge(r[key[f]])}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div><p class="faint ft-note">${rows.length} ativos${rows.length > 150 ? ' (mostrando 150)' : ''}. Cada nota compara com o mesmo setor e país (ETFs: com os ETFs do mesmo mercado). Tocar numa linha abre a análise. Posição relativa aos pares, não é recomendação.</p>`;
+  }
+  return `<div class="panel"><h3 style="margin-top:0">Notas por fator</h3><p class="faint" style="margin-top:-6px">${etf ? 'Momento, Custos, Dividendos, Risco e Liquidez' : 'Valor, Crescimento, Rentabilidade, Momento e Revisões'}, de A+ a F, contra o mesmo setor. Ordene por qualquer fator.</p>${head}${body}</div>`;
+}
+document.addEventListener('click', e => {
+  const f = e.target.closest('[data-fg-f]'); if (f) { const v = f.dataset.fgF; S.fgSel = v && S.fgSel !== v ? v : null; if (S.view === 'resultado') cpRR(); else { const y = window.scrollY; render(); window.scrollTo(0, y); } return; }
+  const k = e.target.closest('[data-fgl-kind]'); if (k) { S.fgList.kind = k.dataset.fglKind; S.fgList.sort = 'o'; render(); return; }
+  const s = e.target.closest('[data-fgl-sort]'); if (s) { S.fgList.sort = s.dataset.fglSort; const y = window.scrollY; render(); window.scrollTo(0, y); }
+});
+document.addEventListener('input', e => { if (e.target.matches && e.target.matches('[data-fgl-q]')) { S.fgList.q = e.target.value; clearTimeout(S.fgQt); S.fgQt = setTimeout(() => { const T = document.querySelector('.fg-list'); const pos = e.target.selectionStart; render(); const i = document.querySelector('[data-fgl-q]'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (x) {} } }, 350); } });
+</script>
+<style>
+.fgb{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:24px;padding:0 6px;border-radius:7px;font-weight:800;font-size:.78rem;letter-spacing:.01em;font-variant-numeric:tabular-nums}
+.fgb.big{min-width:64px;height:58px;font-size:1.6rem;border-radius:14px}
+.fgb.fg-a{background:color-mix(in srgb,#2FA36B 22%,transparent);color:#4CC48A}
+.fgb.fg-b{background:color-mix(in srgb,#5FA8D3 20%,transparent);color:#7DBDE3}
+.fgb.fg-c{background:color-mix(in srgb,#D59A3A 20%,transparent);color:#E2AE57}
+.fgb.fg-d{background:color-mix(in srgb,#D9733B 22%,transparent);color:#E88A55}
+.fgb.fg-f{background:color-mix(in srgb,#D04E4E 24%,transparent);color:#E56A6A}
+.fgb.fg-na{background:var(--surface-2);color:var(--ink-3)}
+:root:not([data-theme="dark"]) .fgb.fg-a{color:#1E7A4D}:root:not([data-theme="dark"]) .fgb.fg-b{color:#2A6F9B}:root:not([data-theme="dark"]) .fgb.fg-c{color:#93620F}:root:not([data-theme="dark"]) .fgb.fg-d{color:#A64E1C}:root:not([data-theme="dark"]) .fgb.fg-f{color:#B03434}
+.fg-bar i.fg-a,.fg-pct i.fg-a{background:#3DB57A}.fg-bar i.fg-b,.fg-pct i.fg-b{background:#5FA8D3}.fg-bar i.fg-c,.fg-pct i.fg-c{background:#D59A3A}.fg-bar i.fg-d,.fg-pct i.fg-d{background:#D9733B}.fg-bar i.fg-f,.fg-pct i.fg-f{background:#D04E4E}
+.fg-top{display:flex;gap:14px;align-items:center;margin-bottom:12px}.fg-ov{font-size:1rem}.fg-ov b{font-size:1.4rem}.fg-read{margin:4px 0 0;color:var(--ink-2);font-size:.86rem;max-width:72ch}
+.fg-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.fg-card{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;gap:4px 8px;align-items:center;text-align:left;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--surface);cursor:pointer;color:inherit}
+.fg-card:hover,.fg-card.on{border-color:var(--s1)}.fg-card .fgb{grid-row:span 2}.fg-cn{font-weight:650;font-size:.84rem}.fg-sc{grid-column:2;font-size:.72rem;color:var(--ink-3)}
+.fg-bar{grid-column:1/-1;height:5px;border-radius:3px;background:var(--surface-2);overflow:hidden}.fg-bar i{display:block;height:100%;border-radius:3px}
+.fg-tbl{font-size:.82rem}.fg-tbl .fg-gh td{background:var(--surface-2);font-weight:650;padding-top:9px}.fg-tbl .fg-gh .faint{font-weight:400;font-size:.74rem;margin-left:6px}
+.fg-pct{display:inline-block;width:90px;height:6px;border-radius:3px;background:var(--surface-2);overflow:hidden;vertical-align:middle}.fg-pct i{display:block;height:100%}.fg-pn{font-size:.72rem;margin-left:6px}
+.fg-hist{margin-top:14px}.fg-hist0{font-size:.82rem}.fg-est{margin-top:16px}
+.fg-list td,.fg-list th{white-space:nowrap}.fg-list .link.on{color:var(--s1)}
+@media (max-width:760px){.fg-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.fgb.big{min-width:54px;height:50px;font-size:1.35rem}}
 </style>
