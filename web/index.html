@@ -13379,6 +13379,7 @@ const FT_COLS = [
   ['bb', 'Recompra', 'cx', 'm', 'Recompra de ações (saída de caixa).'],
   ['sh', 'Ações (mi)', 'ac', 's', 'Número de ações no fim do período, ajustado por desdobramentos.'],
   ['dsh', 'Var. ações', 'ac', 'p', 'Quanto o número de ações mudou contra o ano anterior (no trimestral, contra o mesmo trimestre do ano anterior). Negativo = a empresa recomprou e cancelou ações; positivo = emitiu (diluição).'],
+  ['dpa', 'Div./ação', 'ac', 'u', 'Dividendos e JCP pagos no período divididos pelo número de ações (ajustado por desdobramentos e bonificações).'],
   ['div', 'Dividendos', 'ac', 'm', 'Dividendos e JCP pagos no período (saída de caixa).'],
   ['payout', 'Payout', 'ac', 'p', 'Dividendos pagos ÷ lucro líquido.'],
   ['dy', 'DY', 'ac', 'p', 'Dividendo por ação ÷ preço no fim do período.'],
@@ -13390,7 +13391,7 @@ const FT_COLS = [
   ['mcap', 'Valor de mercado', 'val', 'm', 'Preço × ações no fim do período.']
 ];
 const FT_PRESETS = {
-  geral: ['rev', 'ebitda', 'ni', 'mrg', 'eps', 'eq', 'roe', 'nd', 'ndE', 'ocf', 'capex', 'fcl', 'bb', 'dsh', 'div', 'payout', 'dy'],
+  geral: ['rev', 'ebitda', 'ni', 'mrg', 'eps', 'eq', 'roe', 'nd', 'ndE', 'ocf', 'capex', 'fcl', 'bb', 'dsh', 'div', 'dpa', 'payout', 'dy'],
   completo: FT_COLS.map(c => c[0]),
   valuation: ['rev', 'ni', 'eps', 'dsh', 'px', 'pl', 'pvp', 'ev', 'mcap', 'dy', 'ret', 'roe', 'ndE']
 };
@@ -13436,6 +13437,7 @@ function ftInd(out, per) {
     r.ev = r.mcap && r.nd != null && ebT > 0 ? (r.mcap + r.nd) / ebT : null;
     const prev = out[i - (per === 'Q' ? 4 : 1)];
     r.dsh = prev && prev.sh > 0 && r.sh > 0 ? (r.sh / prev.sh - 1) * 100 : null;
+    r.dpa = r.div != null && r.sh > 0 ? r.div / r.sh : null;
     r.capexS = r.capex != null ? -r.capex : null; r.bbS = r.bb != null ? -r.bb : null; r.divS = r.div != null ? -r.div : null;
   });
 }
@@ -13472,19 +13474,35 @@ function ftBuild(sym, per) {
     }
     rows.sort((x, y) => x.pe < y.pe ? -1 : 1);
   }
-  const f = ftSplits(rows), px = D0.px && D0.px.length ? D0.px : (A?.px || []);
+  // Brasil: desdobramentos e bonificações reais (Yahoo), porque a CVM entrega LPA e ações como divulgados na época
+  // e o preço do Yahoo já vem ajustado. EUA: a SEC mistura anos refeitos e não refeitos, então fica a detecção pelo salto.
+  const SP = Array.isArray(D0.splits) ? D0.splits : Array.isArray(A?.splits) ? A.splits : null, real = isBR(sym) && SP;
+  const f = real ? rows.map(r => SP.filter(x => x[0] > r.pe).reduce((t, x) => t * N(x[1]), 1)) : ftSplits(rows), px = D0.px && D0.px.length ? D0.px : (A?.px || []);
+  const evIn = (a0, a1) => real ? SP.filter(x => x[0] > a0 && x[0] <= a1) : [];
   const out = rows.map((r, i) => {
     const k = f[i], sh = N(r.sh) ? N(r.sh) * k : null, eps = r.eps != null ? N(r.eps) / k : null, dps = r.dps != null ? N(r.dps) / k : null;
     const rev = r.rev != null ? N(r.rev) : null, ni = r.ni != null ? N(r.ni) : null, ebit = r.ebit != null ? N(r.ebit) : null, dep = r.dep != null ? N(r.dep) : null;
     const ebitda = ebit != null ? ebit + (dep || 0) : null, cash = r.cash != null ? N(r.cash) : null, debt = r.debt != null ? N(r.debt) : null;
     const ocf = r.ocf != null ? N(r.ocf) : null, capex = r.capex != null ? Math.abs(N(r.capex)) : null, div = r.div != null ? Math.abs(N(r.div)) : null, bb = r.bb != null ? Math.abs(N(r.bb)) : null;
-    return {pe: r.pe, derived: r.derived, split: k > 1 ? k : null, rev, ni, ebit, dep, ebitda, eq: r.eq != null ? N(r.eq) : null, cash, debt, ocf, capex, div, bb, eps, dps, sh, px: ftPxAt(px, r.pe)};
+    const prevPe = i > 0 ? rows[i - (per === 'Q' ? Math.min(4, i) : 1)].pe : r.pe;
+    return {pe: r.pe, derived: r.derived, split: k > 1.0001 ? k : null, spEv: evIn(prevPe, r.pe), rev, ni, ebit, dep, ebitda, eq: r.eq != null ? N(r.eq) : null, cash, debt, ocf, capex, div, bb, eps, dps, sh, px: ftPxAt(px, r.pe)};
   });
   ftInd(out, per);
   return {rows: out, moeda: D0.moeda || A?.moeda || (isBR(sym) ? 'BRL' : 'USD'), src: (D0.rows || [])[0]?.src || ''};
 }
 const FT_SHOWNEG = {capex: 'capexS', bb: 'bbS', div: 'divS'};
-function ftCell(c, r, cur, big) {
+const ftMoney = (v, ccy) => v == null ? '—' : `${ccy} ${Math.abs(v) >= 1e9 ? fmtN(v / 1e9, 1) + ' bi' : fmtN(v / 1e6, 0) + ' mi'}`;
+/* texto do balão de cada célula (valor distribuído, explicação de payout acima de 100%, bonificações) */
+function ftCellTip(k, r, ccy, lbl) {
+  if (!lbl) return '';
+  if (k === 'payout' && r.payout != null) { const ni = r.niT ?? r.ni;
+    return glAttr('payout', `${lbl}: pagou ${ftMoney(r.div, ccy)} em dividendos e JCP, com lucro de ${ftMoney(ni, ccy)}: payout de ${fmtN(r.payout, 0)}%.` + (r.payout > 100 ? ' Pagou mais do que lucrou no ano. Costuma ser dividendo extraordinário ou provento do lucro do ano anterior pago neste ano (a tabela usa o que saiu do caixa no ano).' : '')); }
+  if (k === 'div' && r.div != null) return glAttr('div', `${lbl}: ${ftMoney(r.div, ccy)} pagos${r.dpa != null ? ` · ${ccy} ${fmtN(r.dpa, 2)} por ação` : ''}${r.ni ? ` · ${fmtN(r.div / (r.niT ?? r.ni) * 100, 0)}% do lucro` : ''}.`);
+  if (k === 'dpa' && r.dpa != null) return glAttr('dpa', `${lbl}: ${ccy} ${fmtN(r.dpa, 2)} por ação (${ftMoney(r.div, ccy)} ÷ ${fmtN(r.sh / 1e6, 0)} mi de ações).`);
+  if (k === 'dsh' && r.spEv && r.spEv.length) return glAttr('dsh', `${lbl}: ${r.spEv.map(x => (N(x[1]) >= 1.7 ? 'desdobramento ' : N(x[1]) > 1 ? 'bonificação de ' + fmtN((N(x[1]) - 1) * 100, 0) + '% ' : 'grupamento ') + '(' + x[2] + ') em ' + new Date(x[0] + 'T12:00').toLocaleDateString('pt-BR')).join(' e ')}. As ações dos anos anteriores foram ajustadas, então a variação mostrada já desconta isso.`);
+  return '';
+}
+function ftCell(c, r, cur, big, lbl) {
   const [k, , , t] = c, v = r[FT_SHOWNEG[k] || k];
   if (v == null || !isFinite(v)) return `<td class="r faint">—</td>`;
   let txt, cls = '';
@@ -13495,7 +13513,9 @@ function ftCell(c, r, cur, big) {
   else if (t === 'x') { txt = fmtN(v, 2); if (k === 'ndE') cls = v <= 1 ? 'ft-ok' : v <= 3 ? 'ft-mid' : 'ft-bad'; if (v < 0 && k !== 'ndE') cls = 'neg'; }
   else { txt = fmtN(v, Math.abs(v) >= 100 ? 0 : 2); cls = v < 0 ? 'neg' : ''; }
   if (k === 'fcl' && v > 0) cls = 'pos';
-  return `<td class="r num ${cls}">${txt}</td>`;
+  if (k === 'payout' && v > 100) { cls = 'ft-mid'; txt += '<sup>!</sup>'; }
+  if (k === 'dsh' && r.spEv && r.spEv.length) txt += '<sup>b</sup>';
+  return `<td class="r num ${cls}"${ftCellTip(k, r, cur, lbl)}>${txt}</td>`;
 }
 function ftLabel(r, per) { const d = new Date(r.pe + 'T12:00'); return per === 'Q' ? `${MES3[d.getMonth()]}/${String(d.getFullYear()).slice(2)}` : `${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; }
 function ftSection(sym, kind, cur) {
@@ -13535,8 +13555,8 @@ function ftSection(sym, kind, cur) {
     const lastR = rows[rows.length - 1], nm = sym.replace('.SA', '') + ' em ' + (lastR ? (per === 'A' ? lastR.pe.slice(0, 4) : ftLabel(lastR, per)) : '');
     const hdr = `<tr><th class="ft-y" data-ft-sortdate>${per === 'Q' ? 'Trimestre' : 'Ano'} ${S.ft.desc ? '↓' : '↑'}</th>${cols.map(c => `<th class="r" style="--g:${FT_GROUPS[c[2]][1]}" ${GL[c[0]] ? glAttr(c[0], lastR ? nm + ': ' + ftNow(c, lastR, ccy) : '') : tipAttr(c[1], c[4], '')}>${esc(c[1])}</th>`).join('')}</tr>`;
     const T12 = per === 'A' ? ftTTM(sym) : null;
-    const t12 = T12 ? `<tr class="ft-ttm"><td class="ft-y"${glAttr('ttm')} title="Soma dos 4 últimos trimestres (até ${ftLabel(T12, 'Q')}), balanço do último trimestre e preço de hoje${T12.cfA ? '. Caixa, D&A e dividendos do último ano, porque a CVM entrega o caixa trimestral acumulado' : ''}">12M${T12.cfA ? '<sup>c</sup>' : ''} <span>até ${ftLabel(T12, 'Q')}</span></td>${cols.map(c => ftCell(c, T12, ccy, S.ft.big)).join('')}</tr>` : '';
-    const trs = (S.ft.desc ? t12 : '') + shown.map(r => `<tr><td class="ft-y">${ftLabel(r, per)}${r.derived ? '<sup title="4º trimestre calculado: ano menos os três primeiros">*</sup>' : ''}${r.split ? `<sup title="Ajustado por desdobramento de ${r.split} para 1">d</sup>` : ''}</td>${cols.map(c => ftCell(c, r, ccy, S.ft.big)).join('')}</tr>`).join('') + (S.ft.desc ? '' : t12);
+    const t12 = T12 ? `<tr class="ft-ttm"><td class="ft-y"${glAttr('ttm')} title="Soma dos 4 últimos trimestres (até ${ftLabel(T12, 'Q')}), balanço do último trimestre e preço de hoje${T12.cfA ? '. Caixa, D&A e dividendos do último ano, porque a CVM entrega o caixa trimestral acumulado' : ''}">12M${T12.cfA ? '<sup>c</sup>' : ''} <span>até ${ftLabel(T12, 'Q')}</span></td>${cols.map(c => ftCell(c, T12, ccy, S.ft.big, sym.replace('.SA', '') + ' nos últimos 12 meses')).join('')}</tr>` : '';
+    const trs = (S.ft.desc ? t12 : '') + shown.map(r => `<tr><td class="ft-y">${ftLabel(r, per)}${r.derived ? '<sup title="4º trimestre calculado: ano menos os três primeiros">*</sup>' : ''}${r.split ? `<sup title="LPA e ações ajustados por desdobramentos e bonificações posteriores (fator ${fmtN(r.split, r.split < 2 ? 3 : 2)})">d</sup>` : ''}</td>${cols.map(c => ftCell(c, r, ccy, S.ft.big, sym.replace('.SA', '') + ' em ' + (per === 'A' ? r.pe.slice(0, 4) : ftLabel(r, per)))).join('')}</tr>`).join('') + (S.ft.desc ? '' : t12);
     // crescimento ao ano (primeiro → último) e média
     const first = rows[0], last = rows[rows.length - 1], yrs = (Date.parse(last.pe) - Date.parse(first.pe)) / (365.25 * 864e5);
     const cagr = k => { const a = first[k], b = last[k]; return yrs >= .9 && a > 0 && b > 0 ? (Math.pow(b / a, 1 / yrs) - 1) * 100 : null; };
@@ -13545,7 +13565,7 @@ function ftSection(sym, kind, cur) {
     const aRow = `<tr class="ft-foot"><td class="ft-y"${glAttr('media')}>Média</td>${cols.map(c => { if (c[3] !== 'p' && c[3] !== 'x') return '<td></td>'; const v = avg(c[0]); return v == null ? '<td class="r faint">—</td>' : `<td class="r num">${c[3] === 'p' ? fmtN(v, 1) + '%' : fmtN(v, 2)}</td>`; }).join('')}</tr>`;
     body = `<div class="tbl-wrap ft-wrap"><table class="tbl ft-tbl"><thead>${grpRow}${hdr}</thead><tbody>${trs}</tbody><tfoot>${per === 'A' && rows.length > 1 ? gRow : ''}${aRow}</tfoot></table></div>`;
   }
-  const notes = `<p class="faint ft-note">Fonte: ${B.src === 'CVM' ? 'CVM (DFP e ITR)' : 'SEC (10-K e 10-Q)'}; preços do Yahoo. ${unit}. Capex, recompras e dividendos aparecem negativos porque são saídas de caixa. ${per === 'Q' ? 'No trimestral, cada linha é o trimestre que termina naquele mês; ROE, DL/EBITDA, payout, DY e P/L usam os últimos 12 meses; * = último trimestre do ano fiscal calculado (ano menos os três anteriores). O caixa trimestral só aparece quando a empresa informa o trimestre isolado. ' : ''}${rows.some(r => r.split) ? 'd = valores por ação ajustados por desdobramento. ' : ''}${per === 'A' ? '12M = últimos 12 meses (4 trimestres somados e preço de hoje), quando há trimestre mais novo que o último ano; c = caixa, D&A e dividendos do último ano. ' : ''}A recompra das empresas americanas vai sendo preenchida aos poucos.</p>`;
+  const notes = `<p class="faint ft-note">Fonte: ${B.src === 'CVM' ? 'CVM (DFP e ITR)' : 'SEC (10-K e 10-Q)'}; preços do Yahoo. ${unit}. Capex, recompras e dividendos aparecem negativos porque são saídas de caixa. ${per === 'Q' ? 'No trimestral, cada linha é o trimestre que termina naquele mês; ROE, DL/EBITDA, payout, DY e P/L usam os últimos 12 meses; * = último trimestre do ano fiscal calculado (ano menos os três anteriores). O caixa trimestral só aparece quando a empresa informa o trimestre isolado. ' : ''}${rows.some(r => r.split) ? 'd = valores por ação ajustados por desdobramentos e bonificações posteriores. ' : ''}${rows.some(r => r.spEv && r.spEv.length) ? 'b = houve bonificação ou desdobramento no ano (passe o mouse na variação de ações). ' : ''}${rows.some(r => r.payout > 100) ? '! = payout acima de 100%: pagou mais do que lucrou no ano (passe o mouse para ver os valores). ' : ''}Payout e dividendos usam o que saiu do caixa no ano; o payout que a empresa divulga costuma usar o que foi declarado sobre o lucro do próprio ano. ${per === 'A' ? '12M = últimos 12 meses (4 trimestres somados e preço de hoje), quando há trimestre mais novo que o último ano; c = caixa, D&A e dividendos do último ano. ' : ''}A recompra das empresas americanas vai sendo preenchida aos poucos.</p>`;
   return cpSec('balancos', 'Balanços', `Ano a ano, como nas plataformas de análise · ${unit}`, head + ctl2 + (S.ft.tab === 'demo' ? '' : cfg) + body + (S.ft.tab === 'demo' ? '' : notes));
 }
 function ftCharts(rows, per, ccy) {
@@ -14068,7 +14088,8 @@ const GL = {
   sh: {n: 'Número de ações', f: 'Ações emitidas − ações em tesouraria', o: 'Em quantas partes o capital da empresa está dividido.', p: 'Se o número sobe, sua fatia da empresa encolhe (diluição); se cai, sua fatia cresce sem você comprar nada.', ex: 'Uma empresa com 4 bilhões de ações que emite mais 400 milhões dilui cada acionista em cerca de 10%.', b: 'Estável ou caindo com recompras.', r: 'Subindo todo ano (emissões para pagar dívida ou bônus de executivos).'},
   dsh: {n: 'Variação do número de ações', f: '(Ações agora ÷ ações um ano antes) − 1', o: 'Quanto o número de ações mudou em um ano.', p: 'Mostra rapidamente se a empresa está recomprando (negativo) ou diluindo os acionistas (positivo).', ex: '−3% = a empresa cancelou 3% das ações: cada acionista passou a ter 3% a mais da empresa.', b: 'Negativo ou zero.', r: 'Acima de +2% ao ano por vários anos: sua participação vai encolhendo.'},
   div: {n: 'Dividendos e JCP pagos', f: 'Dinheiro distribuído aos acionistas no ano (dividendos + juros sobre capital próprio)', o: 'A parte do lucro que a empresa entregou aos sócios em dinheiro. Aparece negativa porque é saída de caixa.', p: 'É a renda que o acionista recebe sem vender as ações.', ex: 'A empresa pagou R$ 5,4 bi entre dividendos e JCP no ano.', b: 'Pagamentos constantes e crescentes, cobertos pelo fluxo de caixa livre.', r: 'Dividendo maior que o FCL por anos, ou um pagamento gigante num ano só (extraordinário) que não se repete.'},
-  payout: {n: 'Payout (índice de distribuição)', f: 'Dividendos pagos ÷ Lucro líquido', o: 'Que parte do lucro a empresa distribui aos acionistas. O resto ela reinveste no negócio.', p: 'Mostra se o dividendo é sustentável e quanto a empresa guarda para crescer.', ex: 'A empresa lucrou R$ 100 milhões e pagou R$ 40 milhões: payout de 40%. Os outros R$ 60 milhões foram reinvestidos.', b: 'Entre 25% e 75% com lucro estável: divide com o sócio e ainda reinveste. Empresas maduras (energia, bancos) podem ir a 80% ou 90% com segurança.', r: 'Acima de 100%: pagou mais do que lucrou, tirando do caixa ou se endividando. Não dura.'},
+  dpa: {n: 'Dividendo por ação (pago no ano)', f: 'Dividendos e JCP pagos no ano ÷ Número de ações', o: 'Quanto cada ação recebeu, em média, do que a empresa pagou no ano.', p: 'É o que cai na sua conta por ação que você tem: multiplique pelo número de ações para saber sua renda.', ex: 'A empresa pagou R$ 48,9 bi e tem 11 bi de ações: cerca de R$ 4,44 por ação. Com 500 ações, você recebeu cerca de R$ 2.220 (antes de impostos sobre o JCP).', b: 'Crescendo ano após ano.', r: 'Saltou num ano por um extraordinário: não conte com ele no ano seguinte.'},
+  payout: {n: 'Payout (índice de distribuição)', f: 'Dividendos pagos no ano ÷ Lucro líquido do ano', o: 'Que parte do lucro a empresa distribui aos acionistas. O resto ela reinveste no negócio.', p: 'Mostra se o dividendo é sustentável e quanto a empresa guarda para crescer.', ex: 'A empresa lucrou R$ 100 milhões e pagou R$ 40 milhões: payout de 40%. Os outros R$ 60 milhões foram reinvestidos.', b: 'Entre 25% e 75% com lucro estável: divide com o sócio e ainda reinveste. Empresas maduras (energia, bancos) podem ir a 80% ou 90% com segurança.', r: 'Acima de 100% por vários anos: paga mais do que lucra, tirando do caixa ou se endividando. Num ano só, costuma ser dividendo extraordinário ou provento do ano anterior pago agora: veja se se repete.', nota: 'Nesta tabela o payout usa o que saiu do caixa no ano. O payout que a empresa divulga costuma usar o que foi declarado sobre o lucro do próprio ano, por isso os dois podem ser diferentes.'},
   dy: {n: 'Dividend yield (rendimento em dividendos)', f: 'Dividendos por ação nos últimos 12 meses ÷ Preço da ação', o: 'Quanto a ação rendeu em dividendos em relação ao preço, como se fosse o "juro" da ação.', p: 'Permite comparar a renda da ação com a renda fixa e com outras ações.', ex: 'A ação custa R$ 40 e pagou R$ 2,40 em 12 meses: DY de 6% ao ano.', b: 'Acima da média do setor e repetido por vários anos, com payout saudável.', r: 'DY muito alto pode ser armadilha: a ação caiu por um problema, ou houve um pagamento extraordinário que não se repete.'},
   ret: {n: 'Retorno total ao acionista (shareholder yield)', f: '(Dividendos + recompras) ÷ Valor de mercado', o: 'Tudo o que a empresa devolveu aos sócios no ano, em dividendos e recompras, em relação ao valor dela na bolsa.', p: 'Empresas americanas devolvem mais por recompra do que por dividendo; olhar só o DY esconde isso.', ex: 'Valor de mercado de US$ 100 bi, US$ 2 bi em dividendos e US$ 4 bi em recompras: retorno de 6% ao ano.', b: 'Alto e constante, pago com o fluxo de caixa livre.', r: 'Alto num ano só, ou financiado com dívida.'},
   px: {n: 'Preço no fim do período', f: 'Cotação no último pregão do ano ou trimestre', o: 'Quanto a ação valia na bolsa na data de fechamento do balanço.', p: 'Permite calcular os múltiplos (P/L, P/VP, DY) de cada ano e ver se a ação ficou mais cara ou mais barata que o próprio lucro.', ex: 'Em 31/12/2025 a ação fechou a R$ 47,50.', b: '—', r: '—'},
@@ -14164,6 +14185,7 @@ function glCard(k, now) {
     ${g.ex ? `<div class="gl-ex"><b>Exemplo</b>${esc(g.ex)}</div>` : ''}
     ${g.b && g.b !== '—' ? `<div class="gl-g"><span>✓</span><div><b>Bom sinal</b>${esc(g.b)}</div></div>` : ''}
     ${g.r && g.r !== '—' ? `<div class="gl-r"><span>!</span><div><b>Sinal de alerta</b>${esc(g.r)}</div></div>` : ''}
+    ${g.nota ? `<p class="gl-nota">${esc(g.nota)}</p>` : ''}
     ${now ? `<div class="gl-now">${esc(now)}</div>` : ''}`;
 }
 (function glTip() {
@@ -14199,5 +14221,6 @@ function glCard(k, now) {
 .gl-card .gl-g,.gl-card .gl-r{display:flex;gap:8px;margin-top:6px}.gl-card .gl-g>span,.gl-card .gl-r>span{flex:0 0 18px;height:18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.7rem}
 .gl-card .gl-g>span{background:color-mix(in srgb,var(--pos) 22%,transparent);color:var(--pos)}.gl-card .gl-g b{color:var(--pos)}
 .gl-card .gl-r>span{background:color-mix(in srgb,#D59A3A 24%,transparent);color:#E2AE57}.gl-card .gl-r b{color:#E2AE57}
+.gl-card .gl-nota{margin:8px 0 0;font-size:.74rem;color:var(--ink-3)}
 .gl-card .gl-now{margin-top:8px;padding-top:7px;border-top:1px solid var(--line);font-weight:650;color:var(--s1)}
 </style>
