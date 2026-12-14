@@ -14250,3 +14250,407 @@ function glCard(k, now) {
 .gl-card .gl-nota{margin:8px 0 0;font-size:.74rem;color:var(--ink-3)}
 .gl-card .gl-now{margin-top:8px;padding-top:7px;border-top:1px solid var(--line);font-weight:650;color:var(--s1)}
 </style>
+<script>
+/* ================= v9.47: composição do patrimônio em vários gráficos =================
+   Um painel só, usado em Investimentos (tudo), Brasil (#b3), Exterior (#dolar e #patrimonio) e Cripto (#cripto).
+   Mesmos números da tela Investimentos. Gráficos: rosca, barras, colunas empilhadas no tempo e linhas (valor ou % do total).
+   Histórico: fn_wealth_hist (ação wealth_hist), reconstruído pelas ordens, compras de cripto, saldos das contas e fechamentos diários. */
+S.wc = Object.assign({by: {}, chart: 'rosca', cur: 'BRL', per: 'tudo', mode: 'valor', scope: {}}, (() => { try { return JSON.parse(localStorage.getItem('wsf-wc') || '{}'); } catch (e) { return {}; } })());
+const wcSave = () => { try { localStorage.setItem('wsf-wc', JSON.stringify({by: S.wc.by, chart: S.wc.chart, cur: S.wc.cur, per: S.wc.per, mode: S.wc.mode, scope: S.wc.scope})); } catch (e) {} };
+const WC_GRP = {br: ['Brasil', 'var(--s1)'], ext: ['Exterior', 'var(--s7)'], cry: ['Cripto', 'var(--s4)']};
+const WC_SCOPES = [['geral', 'Tudo'], ['br', 'Brasil'], ['ext', 'Exterior'], ['cry', 'Cripto']];
+const WC_TYPE = {b3: 'Ações e FIIs (B3)', reserva: 'Reservas em reais', etf_eua: 'ETFs americanos', etf_ucits_acumulacao: 'ETFs irlandeses (UCITS)', acao: 'Ações', caixa_usd: 'Dólar em conta', cripto: 'Cripto', stablecoin: 'Stablecoins', posicao_defi: 'DeFi'};
+const WC_TYPE_ORDER = ['b3', 'reserva', 'etf_eua', 'etf_ucits_acumulacao', 'acao', 'caixa_usd', 'cripto', 'stablecoin', 'posicao_defi'];
+const WC_PAL = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)', 'var(--s7)', 'var(--s8)'];
+const WC_CHARTS = [['rosca', 'Rosca'], ['barras', 'Barras'], ['empilhada', 'Empilhado'], ['linha', 'Linhas']];
+const WC_PERS = [['1m', '1M', 31], ['3m', '3M', 92], ['6m', '6M', 183], ['1a', '1A', 366], ['tudo', 'Tudo', 1e5]];
+const WC_VIEW_SCOPE = {investimentos: 'geral', b3: 'br', dolar: 'ext', patrimonio: 'ext', cripto: 'cry'};
+
+/* itens de hoje: mesmas regras da tela Investimentos */
+function wcNow() {
+  const d = D(), fx = N(d.networth?.usd_brl) || usdRate(), out = [];
+  const Yall = (S.b3h?.years || []).slice().sort((a, b) => N(a.year) - N(b.year)), lastY = Yall[Yall.length - 1];
+  const b3v = lastY && N(lastY.year) >= new Date().getFullYear() - 1 ? N(lastY.stocks) + N(lastY.fiis) : 0;
+  if (b3v) out.push({key: 'b3', label: 'Ações e FIIs (B3)', grp: 'br', cls: 'b3', brl: b3v});
+  (d.accounts || []).filter(a => a.is_active && (a.currency || 'BRL') === 'BRL' && ['poupanca', 'corretora', 'investimento'].includes(a.kind))
+    .forEach(a => out.push({key: 'r:' + a.id, label: a.name, grp: 'br', cls: 'reserva', brl: N(a.balance), color: a.color}));
+  (d.positions || []).forEach(p => out.push({key: 'a:' + p.ticker, label: p.ticker, name: p.name, color: p.color, cls: p.asset_class,
+    grp: CRYPTO_CLS.includes(p.asset_class) ? 'cry' : p.market_value_usd == null ? 'br' : 'ext', brl: N(p.market_value_brl)}));
+  (d.accounts || []).filter(a => a.is_active && a.currency && a.currency !== 'BRL' && a.kind !== 'carteira_cripto')
+    .forEach(a => out.push({key: 'c:' + a.id, label: a.name, grp: 'ext', cls: 'caixa_usd', brl: N(a.balance_brl), color: a.color}));
+  const W = {};
+  (d.wallets || []).forEach(w => (w.holdings || []).forEach(h => {
+    const sym = String(h.symbol || '').toUpperCase(); if (!sym || /…$/.test(sym) || !(N(h.amount) > 0)) return;
+    const st = ['usd-coin', 'tether', 'dai', 'paypal-usd'].includes(h.coingecko_id);
+    const x = W[sym] || (W[sym] = {key: 'w:' + sym, label: sym, name: h.name, grp: 'cry', cls: st ? 'stablecoin' : 'cripto', brl: 0, color: (typeof CRY_COIN !== 'undefined' && CRY_COIN[sym] || [])[0]});
+    x.brl += N(h.value_usd) * fx;
+  }));
+  out.push(...Object.values(W));
+  return {fx, items: out};
+}
+/* em que categoria cada item cai, conforme o agrupamento */
+function wcCat(it, by) {
+  if (by === 'onde') return {k: it.grp, label: WC_GRP[it.grp][0], color: WC_GRP[it.grp][1], ord: ['br', 'ext', 'cry'].indexOf(it.grp)};
+  if (by === 'tipo') { const i = WC_TYPE_ORDER.indexOf(it.cls); return {k: 't:' + it.cls, label: WC_TYPE[it.cls] || CLASS[it.cls] || it.cls, color: WC_PAL[(i < 0 ? 7 : i) % WC_PAL.length], ord: i < 0 ? 99 : i}; }
+  return {k: it.key, label: it.label, name: it.name, color: it.color || null, ord: 0};
+}
+const wcByOpts = scope => scope === 'geral' ? [['onde', 'Onde está'], ['tipo', 'Tipo'], ['ativo', 'Cada ativo']] : [['tipo', 'Tipo'], ['ativo', 'Cada ativo']];
+function wcBy(scope) { const v = S.wc.by[scope]; return wcByOpts(scope).some(o => o[0] === v) ? v : scope === 'geral' ? 'onde' : 'ativo'; }
+/* agrupa itens (com valor de hoje) em categorias, dá cor estável e junta o resto em "Outros" acima de 8 */
+function wcGroup(items, by, valOf) {
+  const M = {};
+  items.forEach(it => { const c = wcCat(it, by), v = valOf(it); const m = M[c.k] || (M[c.k] = {...c, v: 0, keys: []}); m.v += v; m.keys.push(it.key); });
+  let L = Object.values(M);
+  if (by === 'ativo') { const used = new Set(); L.sort((a, b) => b.v - a.v).forEach((m, i) => { if (!m.color || used.has(m.color)) m.color = WC_PAL[i % WC_PAL.length]; used.add(m.color); }); }
+  L.sort((a, b) => b.v - a.v);
+  return L;
+}
+async function wcLoadHist(force) {
+  if (S.wch && S.wch.loading) return; S.wch = {loading: true};
+  try { S.wch = await DB.action('wealth_hist', {days: 1830, force: !!force}) || {}; } catch (e) { S.wch = {erro: friendly(e)}; }
+  wcPaint();
+}
+/* série diária em R$ por item do histórico */
+function wcHistSeries(scope) {
+  const H = S.wch; if (!H || !Array.isArray(H.dias) || H.dias.length < 2) return null;
+  const per = WC_PERS.find(p => p[0] === S.wc.per) || WC_PERS[4], lim = new Date(Date.now() - per[2] * 864e5).toISOString().slice(0, 10);
+  let i0 = H.dias.findIndex(d => d >= lim); if (i0 < 0) i0 = 0;
+  // começa no primeiro dia com algum valor
+  const items = (H.itens || []).filter(it => scope === 'geral' || it.grp === scope);
+  const first = H.dias.findIndex((d, i) => items.some(it => N(it.v[i]) > 0)); if (first > i0) i0 = Math.max(0, first - 1);
+  const dias = H.dias.slice(i0), fx = (H.fx || []).slice(i0).map(N);
+  const rows = items.map(it => ({...it, brl: it.v.slice(i0).map((v, i) => Math.max(0, N(v) * (it.cur === 'USD' ? fx[i] : 1)))}));
+  return {dias, fx, rows};
+}
+/* soma por categoria em cada dia (R$ ou US$) */
+function wcHistCats(scope, by, cats) {
+  const H = wcHistSeries(scope); if (!H) return null;
+  const U = S.wc.cur === 'USD', n = H.dias.length, map = {};
+  cats.forEach(c => map[c.k] = new Array(n).fill(0));
+  H.rows.forEach(r => { const c = wcCat(r, by); let k = c.k; if (!map[k]) k = '__outros'; if (!map[k]) map[k] = new Array(n).fill(0); r.brl.forEach((v, i) => map[k][i] += U ? v / (H.fx[i] || 1) : v); });
+  return {dias: H.dias, fx: H.fx, map};
+}
+const wcFmt = (v, U) => U ? 'US$ ' + fmtN(v, v < 100 ? 2 : 0) : (v < 100 ? brl(v) : brl0(v));
+const wcFmtS = (v, U) => (U ? 'US$ ' : 'R$ ') + (Math.abs(v) >= 1e6 ? fmtN(v / 1e6, 1) + ' mi' : Math.abs(v) >= 1e4 ? fmtN(v / 1e3, 0) + ' mil' : fmtN(v, v < 100 ? 2 : 0));
+const wcDate = s => { const [y, m, d] = String(s).split('-'); return `${d}/${m}${y !== String(new Date().getFullYear()) ? '/' + y.slice(2) : ''}`; };
+
+/* ---------------- gráficos (SVG próprios, com 2px de folga entre partes) ---------------- */
+function wcDonut(cats, tot, U) {
+  const R = 92, r = 60, C = 110; let a0 = -Math.PI / 2, paths = '';
+  const pos = cats.filter(c => c.v > 0), gap = pos.length > 1 ? 0.012 : 0;
+  pos.forEach((c, i) => {
+    const f = c.v / tot, a1 = a0 + f * 2 * Math.PI, s = a0 + gap, e = Math.max(s + 0.001, a1 - gap), big = e - s > Math.PI ? 1 : 0;
+    const p = (ang, rad) => [C + rad * Math.cos(ang), C + rad * Math.sin(ang)].map(x => x.toFixed(2)).join(' ');
+    const d = f >= 0.9999 ? `M${C - R} ${C}A${R} ${R} 0 1 1 ${C + R} ${C}A${R} ${R} 0 1 1 ${C - R} ${C}M${C - r} ${C}A${r} ${r} 0 1 0 ${C + r} ${C}A${r} ${r} 0 1 0 ${C - r} ${C}Z`
+      : `M${p(s, R)}A${R} ${R} 0 ${big} 1 ${p(e, R)}L${p(e, r)}A${r} ${r} 0 ${big} 0 ${p(s, r)}Z`;
+    paths += `<path class="wc-arc" d="${d}" fill="${c.color}" fill-rule="evenodd" style="--i:${i}" data-wc-hl="${esc(c.k)}" data-wc-t="${esc(c.label)}" data-wc-v="${esc(wcFmt(c.v, U))}" data-wc-p="${fmtN(f * 100, 1)}%"><title>${esc(c.label)}: ${esc(wcFmt(c.v, U))} (${fmtN(f * 100, 1)}%)</title></path>`;
+    a0 = a1;
+  });
+  return `<div class="wc-donut"><svg viewBox="0 0 220 220" role="img" aria-label="Gráfico de rosca da composição">${paths}</svg>
+    <div class="wc-center" aria-live="polite"><span class="faint" data-wc-ct>Total</span><b class="num" data-wc-cv>${wcFmt(tot, U)}</b><span class="faint" data-wc-cp>${pos.length} ${pos.length === 1 ? 'parte' : 'partes'}</span></div></div>`;
+}
+function wcLegend(cats, tot, U) {
+  const mx = Math.max(...cats.map(c => c.v), 1e-9);
+  return `<div class="wc-leg" role="table" aria-label="Valores de cada parte">${cats.map(c => `<div class="wc-li" role="row" data-wc-hl="${esc(c.k)}"><i style="background:${c.color}"></i>
+    <span class="wc-ll" role="cell" title="${esc(c.name || c.label)}">${esc(c.label)}</span><span class="wc-lb"><s style="width:${(c.v / mx * 100).toFixed(1)}%;background:${c.color}"></s></span>
+    <b class="num" role="cell">${fmtN(c.v / tot * 100, 1)}%</b><span class="num faint" role="cell">${wcFmt(c.v, U)}</span></div>`).join('')}</div>`;
+}
+function wcBars(cats, tot, U) {
+  const mx = Math.max(...cats.map(c => c.v), 1e-9);
+  return `<div class="wc-bars" role="table" aria-label="Partes do maior para o menor">${cats.map((c, i) => `<div class="wc-br" role="row" style="--i:${i}" data-wc-hl="${esc(c.k)}">
+    <span class="wc-bl" role="cell" title="${esc(c.name || c.label)}">${esc(c.label)}</span>
+    <span class="wc-bt"><s style="width:${Math.max(.6, c.v / mx * 100).toFixed(1)}%;background:${c.color}"></s></span>
+    <b class="num" role="cell">${fmtN(c.v / tot * 100, 1)}%</b><span class="num faint" role="cell">${wcFmt(c.v, U)}</span></div>`).join('')}</div>`;
+}
+/* colunas empilhadas: uma por semana ou mês, a última é hoje */
+function wcStack(HC, cats, U, pct) {
+  const n = HC.dias.length, span = n, step = span <= 21 ? 1 : span <= 120 ? 7 : span <= 800 ? 30 : 91;
+  const idx = []; for (let i = n - 1; i >= 0; i -= step) idx.unshift(i); if (idx[0] !== 0 && idx.length < 3) idx.unshift(0);
+  const cols = idx.map(i => ({d: HC.dias[i], parts: cats.map(c => ({c, v: (HC.map[c.k] || [])[i] || 0}))}));
+  const W = wcW(), H = W < 500 ? 220 : 260, L = 52, Rr = 8, T = 10, B = 26, tots = cols.map(c => c.parts.reduce((s, p) => s + p.v, 0));
+  const ymax = pct ? 100 : Math.max(...tots, 1e-9), ticks = pct ? [0, 25, 50, 75, 100] : niceScale(0, ymax), y1 = ticks[ticks.length - 1];
+  const Y = v => T + (H - T - B) * (1 - v / y1), band = (W - L - Rr) / cols.length, bw = Math.min(46, band * .66);
+  let g = `<g class="grid">${ticks.map(t => `<line x1="${L}" x2="${W - Rr}" y1="${Y(t)}" y2="${Y(t)}"/>`).join('')}</g><g class="axis">${ticks.map(t => `<text x="${L - 8}" y="${Y(t) + 4}" text-anchor="end">${pct ? t + '%' : wcFmtS(t, U).replace(/^(R\$|US\$) /, '')}</text>`).join('')}`;
+  const ev = Math.ceil(cols.length / Math.max(2, Math.floor((W - L) / 58)));
+  g += cols.map((c, i) => (i % ev && i !== cols.length - 1) ? '' : `<text x="${L + band * i + band / 2}" y="${H - 7}" text-anchor="middle">${i === cols.length - 1 ? 'hoje' : wcDate(c.d)}</text>`).join('') + '</g>';
+  cols.forEach((c, i) => {
+    const x = L + band * i + (band - bw) / 2, tt = tots[i] || 1; let acc = 0; const vis = c.parts.filter(p => p.v > 0);
+    vis.forEach((p, j) => {
+      const v = pct ? p.v / tt * 100 : p.v, ya = Y(acc + v), yb = Y(acc), h = Math.max(0, yb - ya - (j < vis.length - 1 ? 2 : 0)), top = j === vis.length - 1, r = top ? Math.min(4, bw / 2, h) : 0;
+      g += top && h > 0 ? `<path class="wc-seg" style="--i:${i}" d="M${x},${yb}V${ya + r}Q${x},${ya} ${x + r},${ya}H${x + bw - r}Q${x + bw},${ya} ${x + bw},${ya + r}V${yb}Z" fill="${p.c.color}" data-wc-hl="${esc(p.c.k)}"/>`
+        : h > 0 ? `<rect class="wc-seg" style="--i:${i}" x="${x}" y="${ya + 2}" width="${bw}" height="${h}" fill="${p.c.color}" data-wc-hl="${esc(p.c.k)}"/>` : '';
+      acc += v;
+    });
+  });
+  const id = 'wc' + (++chSeq); WCH[id] = {type: 'stack', cols, tots, L, band, W, U, pct};
+  return `<div class="chart wc-ch" data-wc-chart="${id}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Colunas empilhadas: tamanho de cada parte ao longo do tempo">${g}<rect class="wc-hit" x="${L}" y="0" width="${W - L - Rr}" height="${H}" fill="transparent"/></svg><div class="tip"></div></div>`;
+}
+function wcLines(HC, cats, U, pct) {
+  const n = HC.dias.length, tots = HC.dias.map((_, i) => cats.reduce((s, c) => s + ((HC.map[c.k] || [])[i] || 0), 0));
+  const ser = cats.map(c => ({c, v: (HC.map[c.k] || []).map((x, i) => pct ? (tots[i] > 0 ? x / tots[i] * 100 : null) : x)}));
+  const W = wcW(), H = W < 500 ? 220 : 260, L = 52, Rr = 12, T = 12, B = 26, all = ser.flatMap(s => s.v.filter(v => v != null));
+  const ticks = pct ? [0, 25, 50, 75, 100] : niceScale(0, Math.max(...all, 1e-9)), y1 = ticks[ticks.length - 1];
+  const X = i => L + (n === 1 ? (W - L - Rr) / 2 : i * (W - L - Rr) / (n - 1)), Y = v => T + (H - T - B) * (1 - v / y1);
+  let g = `<g class="grid">${ticks.map(t => `<line x1="${L}" x2="${W - Rr}" y1="${Y(t)}" y2="${Y(t)}"/>`).join('')}</g><g class="axis">${ticks.map(t => `<text x="${L - 8}" y="${Y(t) + 4}" text-anchor="end">${pct ? t + '%' : wcFmtS(t, U).replace(/^(R\$|US\$) /, '')}</text>`).join('')}`;
+  const ev = Math.ceil(n / Math.max(3, Math.floor(W / 95))); g += HC.dias.map((d, i) => (i % ev === 0 && n - 1 - i >= ev / 2) || i === n - 1 ? `<text x="${X(i)}" y="${H - 7}" text-anchor="${i === n - 1 ? 'end' : 'middle'}">${i === n - 1 ? 'hoje' : wcDate(d)}</text>` : '').join('') + '</g>';
+  ser.forEach((s, si) => { let d = '', on = false; s.v.forEach((v, i) => { if (v == null) { on = false; return; } d += (on ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1); on = true; });
+    g += `<path class="ln" pathLength="1" d="${d}" fill="none" stroke="${s.c.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" data-wc-hl="${esc(s.c.k)}"/>`;
+    const lv = s.v[n - 1]; if (lv != null) g += `<circle cx="${X(n - 1)}" cy="${Y(lv)}" r="4" fill="${s.c.color}" stroke="var(--surface)" stroke-width="2"/>`; });
+  g += `<line class="xh" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--ink-3)" opacity="0"/>` + ser.map((s, si) => `<circle class="hd hd${si}" r="4.5" fill="${s.c.color}" stroke="var(--surface)" stroke-width="2" opacity="0"/>`).join('');
+  const id = 'wc' + (++chSeq); WCH[id] = {type: 'line', ser, tots, dias: HC.dias, X, Y, L, Rr, W, n, U, pct};
+  return `<div class="chart wc-ch" data-wc-chart="${id}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Linhas: cada parte ao longo do tempo">${g}<rect class="wc-hit" x="${L}" y="0" width="${W - L - Rr}" height="${H}" fill="transparent"/></svg><div class="tip"></div></div>`;
+}
+const WCH = {};
+const wcW = () => { const p = document.getElementById('wc-panel') || document.getElementById('view'); return Math.max(300, Math.min(1200, Math.round((p ? p.clientWidth : 900) - (document.getElementById('wc-panel') ? 44 : 80)))); };
+function wcTip(el, ev) {
+  const id = el.dataset.wcChart, c = WCH[id]; if (!c) return; const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), r = svg.getBoundingClientRect(), sx = (ev.clientX - r.left) * c.W / r.width;
+  let html = '', px;
+  if (c.type === 'stack') {
+    const i = Math.floor((sx - c.L) / c.band); if (i < 0 || i >= c.cols.length) { tip.style.opacity = 0; return; }
+    const col = c.cols[i], tt = c.tots[i] || 1; px = c.L + c.band * i + c.band / 2;
+    html = `<b>${i === c.cols.length - 1 ? 'Hoje' : wcDate(col.d)} · ${wcFmt(c.tots[i], c.U)}</b>` + col.parts.filter(p => p.v > 0).slice().reverse().map(p => `<div><span class="sw" style="background:${p.c.color}"></span>${esc(p.c.label)}: ${wcFmt(p.v, c.U)} <span class="faint">(${fmtN(p.v / tt * 100, 1)}%)</span></div>`).join('');
+  } else {
+    let i = Math.round((sx - c.L) / ((c.W - c.L - c.Rr) / Math.max(1, c.n - 1))); i = Math.max(0, Math.min(c.n - 1, i)); px = c.X(i);
+    const xh = svg.querySelector('.xh'); xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('opacity', .5);
+    c.ser.forEach((s, si) => { const d = svg.querySelector('.hd' + si); const v = s.v[i]; if (v == null) { d.setAttribute('opacity', 0); return; } d.setAttribute('cx', px); d.setAttribute('cy', c.Y(v)); d.setAttribute('opacity', 1); });
+    const tt = c.tots[i] || 1;
+    html = `<b>${i === c.n - 1 ? 'Hoje' : wcDate(c.dias[i])} · ${wcFmt(c.tots[i], c.U)}</b>` + c.ser.slice().sort((a, b) => N(b.v[i]) - N(a.v[i])).map(s => { const raw = c.pct ? (s.v[i] || 0) / 100 * tt : (s.v[i] || 0); return `<div><span class="sw" style="background:${s.c.color}"></span>${esc(s.c.label)}: ${wcFmt(raw, c.U)} <span class="faint">(${fmtN(raw / tt * 100, 1)}%)</span></div>`; }).join('');
+  }
+  tip.innerHTML = html; tip.style.opacity = 1;
+  const left = px / c.W * r.width, w = tip.offsetWidth; tip.style.left = Math.max(4, Math.min(r.width - w - 4, left + 12)) + 'px'; tip.style.top = '8px';
+}
+document.addEventListener('pointermove', e => { const el = e.target.closest && e.target.closest('[data-wc-chart]'); if (el) wcTip(el, e); });
+document.addEventListener('pointerleave', e => { const el = e.target.closest && e.target.closest('[data-wc-chart]'); if (!el) return; const t = el.querySelector('.tip'); if (t) t.style.opacity = 0; const x = el.querySelector('.xh'); if (x) x.setAttribute('opacity', 0); el.querySelectorAll('.hd').forEach(d => d.setAttribute('opacity', 0)); }, true);
+/* destacar uma parte: passa o mouse (ou toca) na rosca, na legenda, nas barras ou nas linhas */
+function wcHl(panel, k, src) {
+  panel.classList.toggle('wc-hl-on', !!k);
+  panel.querySelectorAll('[data-wc-hl]').forEach(x => x.classList.toggle('wc-on', x.dataset.wcHl === k));
+  const ct = panel.querySelector('[data-wc-ct]'); if (!ct) return;
+  if (k && src && src.dataset.wcT) { ct.textContent = src.dataset.wcT; panel.querySelector('[data-wc-cv]').textContent = src.dataset.wcV; panel.querySelector('[data-wc-cp]').textContent = src.dataset.wcP + ' do total'; }
+  else if (k) { const a = panel.querySelector(`.wc-arc[data-wc-hl="${CSS.escape(k)}"]`); if (a) wcHl(panel, k, a); }
+  else { ct.textContent = 'Total'; panel.querySelector('[data-wc-cv]').textContent = panel.dataset.wcTot; panel.querySelector('[data-wc-cp]').textContent = panel.dataset.wcParts; }
+}
+document.addEventListener('pointerover', e => { const p = e.target.closest && e.target.closest('.wc-panel'); if (!p) return; const h = e.target.closest('[data-wc-hl]'); wcHl(p, h ? h.dataset.wcHl : null, h); });
+document.addEventListener('pointerout', e => { const p = e.target.closest && e.target.closest('.wc-panel'); if (p && !p.contains(e.relatedTarget)) wcHl(p, null); });
+
+/* ---------------- painel ---------------- */
+function wcScope() { const v = S.wc.scope[S.view]; return WC_SCOPES.some(s => s[0] === v) ? v : (WC_VIEW_SCOPE[S.view] || 'geral'); }
+function compPanel() {
+  const scope = wcScope(), by = wcBy(scope), U = S.wc.cur === 'USD', ch = S.wc.chart, pct = S.wc.mode === 'pct';
+  const {fx, items} = wcNow(), inScope = items.filter(it => scope === 'geral' || it.grp === scope);
+  const neg = inScope.filter(it => it.brl < -0.005), pos = inScope.filter(it => it.brl > 0.005);
+  const val = it => U ? it.brl / fx : it.brl;
+  let cats = wcGroup(pos, by, val);
+  if (cats.length > 8) { const keep = cats.slice(0, 7), rest = cats.slice(7); cats = [...keep, {k: '__outros', label: `Outros (${rest.length})`, color: 'var(--ink-3)', v: rest.reduce((s, c) => s + c.v, 0), keys: rest.flatMap(c => c.keys)}]; }
+  const tot = cats.reduce((s, c) => s + c.v, 0);
+  const sc = WC_SCOPES.find(s => s[0] === scope)[1];
+  const seg = (attr, opts, cur, lab) => `<div class="seg" role="group" aria-label="${lab}">${opts.map(([v, l]) => `<button type="button" ${attr}="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
+  const ctl = `<div class="wc-ctl">${seg('data-wc-scope', WC_SCOPES, scope, 'Parte do patrimônio')}${seg('data-wc-by', wcByOpts(scope), by, 'Agrupar por')}
+    ${seg('data-wc-chart-t', WC_CHARTS, ch, 'Tipo de gráfico')}${seg('data-wc-cur', [['BRL', 'R$'], ['USD', 'US$']], S.wc.cur, 'Moeda')}</div>`;
+  let body;
+  if (!tot) body = `<div class="empty">${scope === 'geral' ? 'Nada investido ainda.' : `Nada em ${sc.toLowerCase()} hoje.`} ${scope === 'br' ? 'Reservas em reais entram quando a conta é do tipo poupança, corretora ou investimento.' : ''}</div>`;
+  else if (ch === 'rosca') body = `<div class="wc-row">${wcDonut(cats, tot, U)}${wcLegend(cats, tot, U)}</div>`;
+  else if (ch === 'barras') body = wcBars(cats, tot, U);
+  else {
+    if (!S.wch) setTimeout(() => wcLoadHist(false), 0);
+    const H = S.wch, HC = H && !H.loading && !H.erro ? wcHistCats(scope, by, cats) : null;
+    const tools = `<div class="wc-ctl wc-ctl2">${seg('data-wc-per', WC_PERS.map(p => [p[0], p[1]]), S.wc.per, 'Período')}${seg('data-wc-mode', [['valor', 'Valor'], ['pct', '% do total']], S.wc.mode, 'Mostrar')}</div>`;
+    if (!H || H.loading) body = tools + `<div class="skel" style="height:250px"></div><p class="faint wc-note">Montando o histórico de cada parte…</p>`;
+    else if (H.erro) body = tools + `<div class="banner">${ic('alert', 18)}<span>${esc(H.erro)}</span><button type="button" class="btn sm" data-wc-reload>Tentar de novo</button></div>`;
+    else if (!HC || HC.dias.length < 2) body = tools + `<div class="empty">Ainda não há histórico suficiente. Ele começa na primeira compra, ordem ou carteira registrada.</div>`;
+    else body = tools + (ch === 'empilhada' ? wcStack(HC, cats, U, pct) : wcLines(HC, cats, U, pct)) + `<div class="legend wc-l2">${cats.map(c => `<span data-wc-hl="${esc(c.k)}"><i style="background:${c.color}"></i>${esc(c.label)} <b class="num">${fmtN(c.v / tot * 100, 1)}%</b></span>`).join('')}</div>`
+      + `<p class="faint wc-note">Desde ${wcDate(HC.dias[0])}. Quantidades pelas ordens e compras registradas; moedas nas carteiras on-chain contam com o saldo de hoje desde a primeira compra (ou desde que a carteira foi cadastrada); contas em dólar pelo saldo de cada dia. Preços: fechamento diário (Yahoo) e dólar pela PTAX de cada dia.${scope !== 'cry' && (S.b3h?.years || []).length ? ' Ações e FIIs da B3 entram só no gráfico de hoje (relatório anual).' : ''}</p>`;
+  }
+  const big = cats[0], second = cats[1];
+  const dol = scope === 'geral' ? inScope.filter(it => it.grp !== 'br' && it.brl > 0).reduce((s, it) => s + it.brl, 0) / (inScope.filter(it => it.brl > 0).reduce((s, it) => s + it.brl, 0) || 1) * 100 : null;
+  const sum = tot ? `<p class="wc-sum">${big ? `A maior parte está em <b>${esc(big.label)}</b> (${fmtN(big.v / tot * 100, 1)}%)` : ''}${second ? `, depois <b>${esc(second.label)}</b> (${fmtN(second.v / tot * 100, 1)}%)` : ''}.${dol != null ? ` Em dólar e cripto: <b>${fmtN(dol, 1)}%</b>.` : ''}</p>` : '';
+  const negN = neg.length ? `<p class="faint wc-note">${neg.map(it => `${esc(it.label)} está negativa (${wcFmt(U ? it.brl / fx : it.brl, U)})`).join('; ')} e fica fora do gráfico.</p>` : '';
+  return `<section class="panel wc-panel" id="wc-panel" data-wc-tot="${esc(wcFmt(tot, U))}" data-wc-parts="${cats.length} ${cats.length === 1 ? 'parte' : 'partes'}">
+    <div class="panel-h" style="flex-wrap:wrap;gap:8px"><h3 style="margin:0;margin-right:auto">Como está dividido${scope === 'geral' ? '' : ': ' + sc.toLowerCase()}</h3><span class="sub num">${wcFmt(tot, U)}${U ? '' : ' · US$ ' + fmtN(tot / fx, tot / fx < 100 ? 2 : 0)}</span></div>
+    ${ctl}${sum}${body}${negN}</section>`;
+}
+function wcPaint() { const p = document.getElementById('wc-panel'); if (!p) return; const t = document.createElement('div'); t.innerHTML = compPanel(); p.replaceWith(t.firstElementChild); }
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-wc-scope],[data-wc-by],[data-wc-chart-t],[data-wc-cur],[data-wc-per],[data-wc-mode],[data-wc-reload]'); if (!b) return;
+  const d = b.dataset;
+  if (d.wcScope) S.wc.scope[S.view] = d.wcScope;
+  if (d.wcBy) S.wc.by[wcScope()] = d.wcBy;
+  if (d.wcChartT) S.wc.chart = d.wcChartT;
+  if (d.wcCur) S.wc.cur = d.wcCur;
+  if (d.wcPer) S.wc.per = d.wcPer;
+  if (d.wcMode) S.wc.mode = d.wcMode;
+  if ('wcReload' in d) { wcLoadHist(true); }
+  wcSave(); wcPaint();
+});
+/* histórico novo depois de lançar ordem, compra de cripto ou câmbio */
+(function () { const o = DB.save; DB.save = async function (ent) { const r = await o.apply(this, arguments); if (['investment_orders', 'crypto_lots', 'fx_conversions', 'transactions', 'crypto_wallets'].includes(ent)) S.wch = null; return r; }; })();
+
+/* ---------------- onde o painel aparece ---------------- */
+const _vInvestV947 = vInvest;
+vInvest = function () {
+  let h = _vInvestV947.apply(this, arguments);
+  const a = h.indexOf('<div class="panel"><div class="panel-h"><h3>Por tipo de investimento</h3>'), b = h.indexOf('<div class="panel"><div class="panel-h"><h3>Movimentos recentes</h3>');
+  if (a > 0 && b > a) { const g = h.lastIndexOf('<div class="grid g-7-5">', a); h = h.slice(0, a) + h.slice(b); if (g > 0) h = h.slice(0, g) + compPanel() + '<div>' + h.slice(g + '<div class="grid g-7-5">'.length); return h; }
+  const g = h.indexOf('<div class="grid g-7-5">'); return g > 0 ? h.slice(0, g) + compPanel() + h.slice(g) : h + compPanel();
+};
+const _vCriptoV947 = vCripto;
+vCripto = function () { const h = _vCriptoV947.apply(this, arguments), i = h.indexOf('<h2 class="dc-h">'); return i > 0 ? h.slice(0, i) + compPanel() + h.slice(i) : h + compPanel(); };
+const _vB3V947 = vB3;
+vB3 = function () { const h = _vB3V947.apply(this, arguments); return h.startsWith('<div class="loading"') ? h : compPanel() + h; };
+const _vDollarV947 = vDollar;
+window.vDollar = vDollar = function () { const h = _vDollarV947.apply(this, arguments); return h.startsWith('<div class="loading"') ? h : compPanel() + h; };
+const _vWealthV947 = vWealth;
+window.vWealth = vWealth = function () { const h = _vWealthV947.apply(this, arguments), i = h.indexOf('</section>'); return i > 0 ? h.slice(0, i + 10) + compPanel() + h.slice(i + 10) : compPanel() + h; };
+</script>
+<style>
+.wc-panel{margin-top:14px}
+.wc-ctl{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 10px}.wc-ctl2{margin:4px 0 8px}
+.wc-sum{margin:0 0 12px;color:var(--ink-2);font-size:.9rem}
+.wc-note{font-size:.72rem;margin:8px 0 0}
+.wc-row{display:grid;grid-template-columns:minmax(180px,240px) minmax(0,1fr);gap:24px;align-items:center}
+.wc-donut{position:relative;width:100%;max-width:240px;aspect-ratio:1;margin:0 auto}
+.wc-donut svg{width:100%;height:100%;display:block}
+.wc-arc{transition:opacity .2s,transform .2s;transform-origin:110px 110px;cursor:pointer;animation:wcIn .6s ease-out both;animation-delay:calc(var(--i) * 60ms)}
+@keyframes wcIn{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+.wc-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none;padding:0 22%}
+.wc-center b{font-size:1.15rem;line-height:1.2}.wc-center span{font-size:.72rem;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wc-leg{display:flex;flex-direction:column;gap:2px;min-width:0}
+.wc-li{display:grid;grid-template-columns:10px minmax(0,1.2fr) minmax(40px,1fr) 58px auto;gap:10px;align-items:center;padding:6px 8px;border-radius:8px;cursor:default;font-size:.86rem}
+.wc-li>i{width:10px;height:10px;border-radius:3px}
+.wc-ll,.wc-bl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wc-lb,.wc-bt{height:8px;background:var(--surface-2);border-radius:999px;overflow:hidden}.wc-lb s,.wc-bt s{display:block;height:100%;border-radius:999px;text-decoration:none}
+.wc-li b,.wc-br b{text-align:right}.wc-li .faint,.wc-br .faint{text-align:right;font-size:.78rem;min-width:72px}
+.wc-bars{display:flex;flex-direction:column;gap:4px}
+.wc-br{display:grid;grid-template-columns:minmax(90px,180px) minmax(0,1fr) 58px auto;gap:12px;align-items:center;padding:6px 8px;border-radius:8px;font-size:.86rem}
+.wc-bt{height:14px;border-radius:0 4px 4px 0;background:transparent}.wc-bt s{border-radius:0 4px 4px 0;animation:wcGrow .7s ease-out both;animation-delay:calc(var(--i) * 50ms);transform-origin:left}
+@keyframes wcGrow{from{transform:scaleX(0)}to{transform:none}}
+.wc-panel.wc-hl-on [data-wc-hl]:not(.wc-on){opacity:.35}
+.wc-panel.wc-hl-on .wc-li.wc-on,.wc-panel.wc-hl-on .wc-br.wc-on{background:var(--surface-2)}
+.wc-panel .wc-arc.wc-on{transform:scale(1.03)}
+.wc-ch{position:relative}.wc-ch .tip{position:absolute;opacity:0;pointer-events:none;transition:opacity .12s}
+.wc-seg{animation:wcRise .6s ease-out both;animation-delay:calc(var(--i) * 40ms);transform-box:fill-box;transform-origin:bottom}
+@keyframes wcRise{from{transform:scaleY(0)}to{transform:none}}
+.wc-l2 span{cursor:default}
+@media (prefers-reduced-motion:reduce){.wc-arc,.wc-seg,.wc-bt s{animation:none}}
+@media (max-width:760px){.wc-row{grid-template-columns:1fr;gap:12px}.wc-li{grid-template-columns:10px minmax(0,1fr) 52px auto}.wc-li .wc-lb{display:none}
+  .wc-br{grid-template-columns:minmax(70px,110px) minmax(0,1fr) 50px}.wc-br .faint{display:none}}
+</style>
+<script>
+/* ================= v9.47: ranking de desempenho em barras verticais =================
+   Como nos gráficos "ranked by YTD performance": barras do pior (vermelho, à esquerda) ao melhor (verde, à direita),
+   por setor, por segmento ou por empresa, no dia, na semana, no mês, em 3 meses, no ano e em 12 meses.
+   Dados: fn_perf_rank (ação perf_rank) — cotações semanais de 1 ano das empresas do funil e variação do dia. */
+S.pr = Object.assign({per: 'ytd', lvl: '', w: 'cap', all: false}, (() => { try { return JSON.parse(localStorage.getItem('wsf-pr') || '{}'); } catch (e) { return {}; } })(), {all: false});
+S.prD = S.prD || {};
+const prSave = () => { try { localStorage.setItem('wsf-pr', JSON.stringify({per: S.pr.per, w: S.pr.w})); } catch (e) {} };
+const PR_PER = [['d1', 'Dia'], ['w1', 'Semana'], ['m1', 'Mês'], ['m3', '3 meses'], ['ytd', 'No ano'], ['y1', '12 meses']];
+const prKey = () => S.sf.region + (S.sf.all ? '|all' : '');
+async function prLoad() {
+  const k = prKey(); if (S.prD[k]) return; S.prD[k] = {loading: true};
+  try { S.prD[k] = await DB.action('perf_rank', {region: S.sf.region, all: !!S.sf.all}) || {}; } catch (e) { S.prD[k] = {erro: friendly(e)}; }
+  prPaint();
+}
+function prPaint() { const p = document.getElementById('pr-panel'); if (!p || S.view !== 'setores') return; const t = document.createElement('div'); t.innerHTML = prPanel(); p.replaceWith(t.firstElementChild); }
+const prMed = a => { const v = a.filter(x => x != null).sort((x, y) => x - y); if (!v.length) return null; const m = Math.floor(v.length / 2); return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+/* agrega empresas num grupo: ponderado pelo valor de mercado ou mediana */
+function prAgg(list, per) {
+  const ok = list.filter(e => e[per] != null), w = ok.reduce((s, e) => s + N(e.mcap), 0);
+  const cap = w ? ok.reduce((s, e) => s + N(e[per]) * N(e.mcap), 0) / w : null;
+  return {v: S.pr.w === 'med' ? prMed(ok.map(e => N(e[per]))) : cap, n: list.length, up: ok.filter(e => e[per] > 0).length, nr: ok.length, mcap: list.reduce((s, e) => s + N(e.mcap), 0)};
+}
+function prItems(E, per) {
+  const path = S.sf.path || [], sec = path[0], seg = path[2];
+  const lvls = !sec ? [['sec', 'Setores'], ['emp', 'Empresas']] : !seg ? [['seg', S.sf.region === 'BR' ? 'Segmentos' : 'Indústrias'], ['emp', 'Empresas']] : [['emp', 'Empresas']];
+  let lvl = lvls.some(l => l[0] === S.pr.lvl) ? S.pr.lvl : (sec ? 'emp' : 'sec');
+  const scope = E.filter(e => (!sec || e.sec === sec) && (!seg || e.seg === seg));
+  let items;
+  if (lvl === 'emp') items = scope.filter(e => e[per] != null).map(e => ({k: e.s, label: e.t, name: e.n, sub: e.seg, v: N(e[per]), mcap: N(e.mcap), attr: `data-sf-cmp="${esc(e.t)}" data-sym="${esc(e.s)}"`}));
+  else {
+    const G = {}; scope.forEach(e => { const k = lvl === 'sec' ? e.sec : e.seg; (G[k] || (G[k] = {list: [], sec: e.sec, sub: e.sub, seg: e.seg})).list.push(e); });
+    items = Object.entries(G).map(([k, g]) => { const a = prAgg(g.list, per); return {k, label: k, name: k, sub: `${a.n} ${a.n === 1 ? 'empresa' : 'empresas'} · ${a.up} de ${a.nr} subiram`, v: a.v, mcap: a.mcap,
+      attr: `data-sf-open="${esc(JSON.stringify(lvl === 'sec' ? [k] : [g.sec, g.sub, g.seg]))}"`}; }).filter(x => x.v != null);
+  }
+  return {lvls, lvl, items: items.sort((a, b) => a.v - b.v), scope};
+}
+/* barras verticais: do pior para o melhor, rótulo do valor em cima (alta) ou embaixo (queda) */
+function prChart(items, lvl, cur, cutAt) {
+  const n = items.length, emp = lvl === 'emp', pane = document.getElementById('pr-panel') || document.getElementById('view');
+  const cw = Math.max(300, (pane ? pane.clientWidth : 900) - (document.getElementById('pr-panel') ? 44 : 90));
+  const minB = emp ? 30 : 58, W = Math.max(cw, 20 + n * minB), L = 10, R = 10, band = (W - L - R) / n, alt = emp && band < 40;
+  const H = emp ? (alt ? 330 : 318) : 350, T = 10, B = emp ? (alt ? 40 : 28) : 96, P0 = T + 18, P1 = H - B - 20;
+  const vals = items.map(i => i.v), mx = Math.max(0, ...vals), mn = Math.min(0, ...vals), span = (mx - mn) || 1;
+  const Y = v => P0 + (P1 - P0) * (mx - v) / span, y0 = Y(0), bw = Math.min(band * .66, 36);
+  let g = `<line class="zero" x1="${L}" x2="${W - R}" y1="${y0}" y2="${y0}"/>`;
+  if (cutAt) g += `<line x1="${L + band * cutAt}" x2="${L + band * cutAt}" y1="${T}" y2="${H - B}" stroke="var(--ink-3)" stroke-dasharray="3 4" opacity=".6"/>`;
+  items.forEach((it, i) => {
+    const x = L + band * i + (band - bw) / 2, up = it.v >= 0, yv = Y(it.v), h = Math.max(1.5, Math.abs(yv - y0)), r = Math.min(4, bw / 2, h);
+    const d = up ? `M${x},${y0}V${y0 - h + r}Q${x},${y0 - h} ${x + r},${y0 - h}H${x + bw - r}Q${x + bw},${y0 - h} ${x + bw},${y0 - h + r}V${y0}Z`
+      : `M${x},${y0}V${y0 + h - r}Q${x},${y0 + h} ${x + r},${y0 + h}H${x + bw - r}Q${x + bw},${y0 + h} ${x + bw},${y0 + h - r}V${y0}Z`;
+    const lab = pctS(it.v, Math.abs(it.v) < 10 ? 1 : 0), cx = x + bw / 2, ly = up ? y0 - h - 6 : y0 + h + 13;
+    const name = emp ? esc(it.label) : esc(it.label.length > 20 ? it.label.slice(0, 19) + '…' : it.label);
+    const ny = H - B + 6;
+    const tx = emp ? `<text class="pr-x" x="${cx}" y="${ny + 8 + (alt && i % 2 ? 13 : 0)}" text-anchor="middle">${name}</text>`
+      : `<text class="pr-x" x="${cx}" y="${ny}" text-anchor="end" transform="rotate(-38 ${cx} ${ny})">${name}</text>`;
+    g += `<g class="pr-b" style="--i:${i}" ${it.attr} tabindex="0" role="button" aria-label="${esc(it.name || it.label)}: ${esc(lab)}">
+      <rect x="${L + band * i}" y="${T}" width="${band}" height="${H - T}" fill="transparent"/>
+      <path d="${d}" fill="${up ? 'var(--pos)' : 'var(--neg)'}"/><text class="pr-v" x="${cx}" y="${ly}" text-anchor="middle">${lab}</text>${tx}
+      <title>${esc(it.name || it.label)}${it.sub ? ' · ' + esc(it.sub) : ''}: ${esc(lab)} · valor de mercado ${esc(bigMoney(it.mcap, cur))}</title></g>`;
+  });
+  return `<div class="pr-scroll"><svg class="pr-svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Ranking de desempenho, do pior ao melhor">${g}</svg></div>`;
+}
+function prPanel() {
+  const k = prKey(), D0 = S.prD[k], cur = S.sf.region === 'BR' ? 'BRL' : 'USD'; if (!D0) setTimeout(prLoad, 0);
+  const per = S.pr.per, perL = (PR_PER.find(p => p[0] === per) || PR_PER[4])[1];
+  const seg = (attr, opts, curV, lab) => `<div class="seg" role="group" aria-label="${lab}">${opts.map(([v, l]) => `<button type="button" ${attr}="${v}" aria-pressed="${curV === v}">${l}</button>`).join('')}</div>`;
+  const head = h => `<section class="panel pr-panel" id="pr-panel"><div class="panel-h" style="flex-wrap:wrap;gap:8px"><h3 style="margin:0;margin-right:auto">Quem subiu e quem caiu</h3>${h || ''}</div>`;
+  if (!D0 || D0.loading) return head() + `<div class="skel" style="height:300px"></div></section>`;
+  if (D0.erro) return head() + `<div class="banner">${ic('alert', 18)}<span>${esc(D0.erro)}</span></div></section>`;
+  const E = D0.empresas || [], {lvls, lvl, items, scope} = prItems(E, per);
+  const where = (S.sf.path || [])[2] || (S.sf.path || [])[0] || (S.sf.region === 'BR' ? 'Bolsa brasileira' : 'Bolsa americana');
+  const all = !!S.pr.all, LIM = 15, cut = lvl === 'emp' && items.length > LIM * 2 + 4 && !all;
+  const shown = cut ? [...items.slice(0, LIM), ...items.slice(-LIM)] : items;
+  const up = items.filter(i => i.v > 0).length, best = items[items.length - 1], worst = items[0];
+  const agg = lvl !== 'emp' ? prAgg(scope, per) : null, med = prMed(items.map(i => i.v));
+  const ctl = `<div class="pr-ctl">${seg('data-pr-per', PR_PER, per, 'Período')}${lvls.length > 1 ? seg('data-pr-lvl', lvls, lvl, 'Mostrar') : ''}${lvl !== 'emp' ? seg('data-pr-w', [['cap', 'Pelo valor de mercado'], ['med', 'Mediana das empresas']], S.pr.w, 'Como somar o grupo') : ''}</div>`;
+  const sum = items.length ? `<p class="pr-sum"><b>${esc(where)}</b>, ${perL.toLowerCase()}: ${up} de ${items.length} ${lvl === 'emp' ? 'empresas' : lvl === 'sec' ? 'setores' : 'grupos'} subiram${med != null ? ` (mediana ${pctS(med, 1)})` : ''}. Melhor: <b>${esc(best.label)}</b> ${pctS(best.v, 1)}; pior: <b>${esc(worst.label)}</b> ${pctS(worst.v, 1)}.</p>` : '';
+  const foot = `<p class="faint pr-note">${cut ? `Mostrando as ${LIM} piores e as ${LIM} melhores de ${items.length}. <button type="button" class="sf-lnk" data-pr-all>Ver todas</button> · ` : all && lvl === 'emp' && items.length > LIM * 2 + 4 ? `<button type="button" class="sf-lnk" data-pr-all>Ver só as 15 piores e as 15 melhores</button> · ` : ''}Toque numa barra para abrir ${lvl === 'emp' ? 'a empresa' : lvl === 'sec' ? 'o setor' : 'o segmento'}. ${per === 'd1' ? `Variação do último pregão${D0.dia_em ? ' (até ' + new Date(D0.dia_em).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'}) + ')' : ''}.` : `Fechamentos semanais até ${D0.ate ? wcDate(D0.ate) : '—'}; semana, mês e 3 meses contam a partir do fechamento semanal mais próximo.`} ${lvl !== 'emp' ? (S.pr.w === 'cap' ? 'Grupo: média ponderada pelo valor de mercado, então as maiores pesam mais.' : 'Grupo: mediana das empresas, a empresa típica.') : ''} Só preço, sem dividendos. Não é recomendação.</p>`;
+  if (!items.length) return head() + ctl + `<div class="empty">Sem dados para ${perL.toLowerCase()} aqui.</div></section>`;
+  return head(`<span class="sub">${esc(perL)}</span>`) + ctl + sum + prChart(shown, lvl, cur, cut ? LIM : 0) + (cut ? `<div class="pr-gap faint">${LIM} piores à esquerda · ${LIM} melhores à direita</div>` : '') + foot + '</section>';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-pr-per],[data-pr-lvl],[data-pr-w],[data-pr-all]'); if (!b) return;
+  if (b.dataset.prPer) S.pr.per = b.dataset.prPer;
+  if (b.dataset.prLvl) S.pr.lvl = b.dataset.prLvl;
+  if (b.dataset.prW) S.pr.w = b.dataset.prW;
+  if ('prAll' in b.dataset) S.pr.all = !S.pr.all;
+  prSave(); prPaint();
+});
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.pr-b')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', {bubbles: true})); } });
+/* entra na tela de Setores logo depois do cabeçalho e do caminho */
+const _vSetoresV947 = vSetores;
+vSetores = function () {
+  const h = _vSetoresV947.apply(this, arguments); if (!/class="view first/.test(h)) return h;
+  if (S.pr._path !== JSON.stringify(S.sf.path || [])) { S.pr._path = JSON.stringify(S.sf.path || []); S.pr.lvl = ''; S.pr.all = false; }
+  const at = ['<div class="panel" style="margin-top:14px"', '<div class="banner sf-ban"', '<div class="skel" style="height:320px', '<div class="banner">'].map(x => h.indexOf(x)).filter(x => x > 0).sort((a, b) => a - b)[0];
+  return at ? h.slice(0, at) + prPanel() + h.slice(at) : h + prPanel();
+};
+</script>
+<style>
+.pr-panel{margin-top:14px}
+.pr-ctl{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0 10px}
+.pr-sum{margin:0 0 8px;color:var(--ink-2);font-size:.9rem}
+.pr-scroll{overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;padding-bottom:4px}
+.pr-svg{display:block;max-width:none}
+.pr-svg .zero{stroke:var(--line-2,var(--line));stroke-width:1}
+.pr-b{cursor:pointer;outline:none}
+.pr-b path{transform-box:fill-box;transform-origin:bottom;animation:prUp .6s ease-out both;animation-delay:calc(var(--i) * 22ms)}
+@keyframes prUp{from{opacity:0;transform:scaleY(.2)}to{opacity:1;transform:none}}
+.pr-b:hover path,.pr-b:focus-visible path{filter:brightness(1.15)}
+.pr-b:focus-visible rect{stroke:var(--accent);stroke-width:1.5}
+.pr-v{font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.pr-v{fill:var(--ink)}
+.pr-x{font-size:10.5px;fill:var(--ink-2);font-weight:600}
+.pr-gap{font-size:.72rem;text-align:center;margin-top:2px}
+.pr-note{font-size:.72rem;margin:8px 0 0}
+@media (prefers-reduced-motion:reduce){.pr-b path{animation:none}}
+</style>
