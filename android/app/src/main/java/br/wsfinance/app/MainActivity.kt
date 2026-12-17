@@ -76,7 +76,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (web.canGoBack()) web.goBack() else finish() }
+            // primeiro a tela anterior do próprio app (empresa, aba, funil); depois o histórico do navegador
+            override fun handleOnBackPressed() {
+                web.evaluateJavascript("(window.wsfBack && window.wsfBack()) ? 'ok' : ''") { r ->
+                    if (r != null && r.contains("ok")) return@evaluateJavascript
+                    if (web.canGoBack()) web.goBack() else finish()
+                }
+            }
         })
 
         if (savedInstanceState != null) web.restoreState(savedInstanceState)

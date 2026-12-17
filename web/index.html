@@ -14654,3 +14654,417 @@ vSetores = function () {
 .pr-note{font-size:.72rem;margin:8px 0 0}
 @media (prefers-reduced-motion:reduce){.pr-b path{animation:none}}
 </style>
+<script>
+/* ================= v9.48: comparação com os indicadores certos para cada segmento =================
+   Aba Setor do dossiê:
+   1) "Setor e segmento": como o setor está contra a bolsa, como o segmento da empresa está contra o setor, destaques
+      (quem sobe mais, cresce mais, lucra mais, deve mais) e a tabela de todos os segmentos do setor (fn_sector_eval).
+   2) "Comparar lado a lado": ~25 indicadores dos últimos 12 meses (balanços da CVM/SEC + preço de hoje) e do histórico,
+      na ordem do que mais importa para o tipo de negócio, sem os que não fazem sentido (ex.: dívida/EBITDA em banco e seguradora),
+      com faixas de referência, mediana do segmento, ordem da mais à menos ideal e um checklist no estilo Warren Buffett. */
+
+/* ---------- indicadores ---------- */
+const LM = {
+  rev: {l: 'Receita (12 m)', t: 'm', gl: 'rev'}, ebitda: {l: 'EBITDA (12 m)', t: 'm', gl: 'ebitda'}, ni: {l: 'Lucro líquido (12 m)', t: 'm', gl: 'ni'},
+  mcap: {l: 'Valor de mercado', t: 'm', gl: 'mcap'}, liq: {l: 'Negociado por dia', t: 'm', gl: 'lq'},
+  mebitda: {l: 'Margem EBITDA', t: 'p', d: 1, gl: 'mebitda'}, mebit: {l: 'Margem operacional (EBIT)', t: 'p', d: 1, gl: 'mebit'}, mrg: {l: 'Margem líquida', t: 'p', d: 1, gl: 'mrg'},
+  roe: {l: 'ROE', t: 'p', d: 1, gl: 'roe'}, roe5: {l: 'ROE médio em 5 anos', t: 'p', d: 1, gl: 'roe5'}, roic: {l: 'ROIC (aproximado)', t: 'p', d: 1, gl: 'roic'},
+  revg: {l: 'Receita cresce (ao ano, 5 anos)', t: 'p', d: 1, gl: 'rev_cagr'}, epsg: {l: 'Lucro por ação cresce (ao ano, 5 anos)', t: 'p', d: 1, gl: 'eps_cagr'}, revg1: {l: 'Receita no último ano', t: 'p', d: 1, gl: 'rev_yoy', sign: true},
+  ndE: {l: 'Dívida líquida / EBITDA', t: 'x', d: -1, gl: 'ndE'}, ndEq: {l: 'Dívida líquida / patrimônio', t: 'x', d: -1, gl: 'ndEq'}, ndNi: {l: 'Anos de lucro para pagar a dívida', t: 'y', d: -1, gl: 'ndNi'},
+  pl: {l: 'P/L', t: 'x', d: -1, gl: 'pl', pos: true}, pvp: {l: 'P/VP', t: 'x', d: -1, gl: 'pvp', pos: true}, ev: {l: 'EV/EBITDA', t: 'x', d: -1, gl: 'ev', pos: true},
+  evebit: {l: 'EV/EBIT', t: 'x', d: -1, gl: 'evebit', pos: true}, psr: {l: 'Preço / receita (PSR)', t: 'x', d: -1, gl: 'psr', pos: true},
+  fcly: {l: 'Caixa livre ÷ valor de mercado', t: 'p', d: 1, gl: 'fcy'}, dy: {l: 'Dividendos (12 m)', t: 'p', d: 1, gl: 'dy'}, payout: {l: 'Payout', t: 'p', gl: 'payout'},
+  ret: {l: 'Retorno ao acionista (dividendos + recompras)', t: 'p', d: 1, gl: 'ret'}, dsh5: {l: 'Número de ações em 5 anos', t: 'p', d: -1, gl: 'dsh5', sign: true},
+  nip: {l: 'Anos com lucro (últimos 10)', t: 'r', d: 1, gl: 'nip'}, mstd: {l: 'Oscilação da margem líquida (5 anos)', t: 'pp', d: -1, gl: 'mstd'}, r40: {l: 'Regra dos 40', t: 'p', d: 1, gl: 'r40'}
+};
+Object.assign(GL, {
+  mebit: {n: 'Margem operacional (EBIT)', f: 'EBIT ÷ Receita', o: 'Quanto sobra da receita depois de todos os custos e despesas da operação, antes de juros e impostos.', p: 'Mostra a eficiência do negócio sem a influência da dívida.', ex: 'Receita de R$ 10 bi e EBIT de R$ 1,5 bi: margem de 15%.', b: 'Acima dos concorrentes e estável.', r: 'Caindo ano após ano.'},
+  roic: {n: 'ROIC aproximado (retorno sobre o capital investido)', f: 'EBIT × (1 − 34%) ÷ (Patrimônio + Dívida líquida)', o: 'Quanto a empresa rende sobre todo o dinheiro colocado no negócio, venha ele dos sócios ou dos credores.', p: 'Diferente do ROE, não melhora só porque a empresa se endividou. É o indicador preferido para ver se há vantagem competitiva.', ex: 'EBIT de R$ 2 bi, patrimônio de R$ 8 bi e dívida líquida de R$ 2 bi: ROIC ≈ 13%.', b: 'Acima de 12% a 15% por vários anos.', r: 'Abaixo do custo da dívida: a empresa destrói valor ao crescer.'},
+  roe5: {n: 'ROE médio em 5 anos', f: 'Média do ROE dos últimos 5 balanços anuais', o: 'A rentabilidade típica da empresa, sem o efeito de um ano muito bom ou muito ruim.', p: 'Buffett procurava empresas com ROE alto por muitos anos seguidos, não só no último.', ex: 'ROE de 18%, 21%, 19%, 22% e 20%: média de 20%.', b: 'Acima de 15% com pouca oscilação.', r: 'Média alta puxada por um único ano.'},
+  ndEq: {n: 'Dívida líquida sobre patrimônio', f: '(Dívida − Caixa) ÷ Patrimônio líquido', o: 'Quanto a empresa deve, já descontado o caixa, para cada real que pertence aos sócios.', p: 'Usada onde o EBITDA engana, como em incorporadoras.', ex: 'Dívida líquida de R$ 2 bi e patrimônio de R$ 5 bi: 0,4.', b: 'Abaixo de 0,5 (negativo = mais caixa que dívida).', r: 'Acima de 1: deve mais do que o patrimônio.'},
+  ndNi: {n: 'Anos de lucro para pagar a dívida', f: 'Dívida líquida ÷ Lucro líquido de 12 meses', o: 'Em quantos anos o lucro atual pagaria toda a dívida líquida.', p: 'Um dos testes de Buffett: a dívida deveria caber em poucos anos de lucro.', ex: 'Dívida líquida de R$ 6 bi e lucro de R$ 2 bi: 3 anos.', b: 'Até 3 a 4 anos (ou sem dívida líquida).', r: 'Mais de 5 anos.'},
+  evebit: {n: 'EV/EBIT', f: '(Valor de mercado + Dívida líquida) ÷ EBIT de 12 meses', o: 'Como o EV/EBITDA, mas descontando a depreciação, que é um custo real para quem precisa trocar máquinas e equipamentos.', p: 'Mais justo que o EV/EBITDA em empresas que investem muito.', ex: 'EV de R$ 60 bi e EBIT de R$ 6 bi: 10 vezes.', b: 'Abaixo dos concorrentes.', r: 'Muito acima do setor sem crescimento.'},
+  psr: {n: 'Preço sobre receita (PSR)', f: 'Valor de mercado ÷ Receita de 12 meses', o: 'Quanto a bolsa paga por cada real que a empresa vende.', p: 'Útil para empresas que ainda não dão lucro ou têm lucro muito oscilante.', ex: 'Valor de R$ 20 bi e receita de R$ 10 bi: PSR de 2.', b: 'Baixo para a margem que a empresa tem.', r: 'Alto com margem pequena.'},
+  dsh5: {n: 'Número de ações em 5 anos', f: 'Ações hoje ÷ Ações há 5 anos − 1 (já ajustado por desdobramentos)', o: 'Se a empresa emitiu ações novas (diluiu os sócios) ou recomprou (aumentou a fatia de cada um).', p: 'Lucro que cresce só porque emitiu ações não aumenta o valor de cada ação.', ex: 'De 1,00 bi para 0,95 bi de ações: −5% (recompra).', b: 'Estável ou caindo.', r: 'Subindo muito ano após ano.'},
+  mstd: {n: 'Oscilação da margem líquida', f: 'Desvio-padrão da margem líquida nos últimos 5 anos (em pontos percentuais)', o: 'Quanto a margem varia de um ano para o outro.', p: 'Margem estável é sinal de preço defendido e negócio previsível, outra marca do que Buffett chama de "fosso".', ex: 'Margens de 20%, 21%, 19%, 22% e 20%: oscilação de 1,1 ponto.', b: 'Até 3 pontos.', r: 'Acima de 8 pontos: lucro muito instável.'},
+  r40: {n: 'Regra dos 40', f: 'Crescimento da receita no ano + Margem do caixa livre', o: 'Usada em empresas de tecnologia: somar quanto cresce com quanto sobra de caixa.', p: 'Equilibra crescer rápido queimando caixa com crescer devagar sendo muito lucrativa.', ex: 'Receita cresce 25% e margem de caixa livre de 18%: 43, passa na regra.', b: '40 ou mais.', r: 'Abaixo de 20.'}
+});
+
+/* ---------- o que importa em cada tipo de negócio ----------
+   core: [indicador, peso 1–3, faixa boa, faixa ruim, por quê]; skip: indicador → por que fica de fora */
+const SKIP_DEBT_FIN = {ndE: 'a dívida é a matéria-prima do negócio, não um peso', ndEq: 'idem', ndNi: 'idem', ev: 'EV soma a dívida, que aqui é a operação', evebit: 'idem', mebitda: 'EBITDA não se aplica a instituição financeira', mebit: 'idem', ebitda: 'idem', fcly: 'o caixa mistura dinheiro de clientes e reservas', psr: 'receita de juros e prêmios distorce', r40: 'é regra de tecnologia'};
+const LENS = [
+  {id: 'bancos', nome: 'Bancos', re: /\bbanc|\bbank|intermedi[aá]rios financeiros/i,
+    core: [['roe', 3, 15, 10, 'Banco vive de emprestar: o ROE mostra quanto ele rende sobre o dinheiro dos donos.'], ['pvp', 3, 1.5, 2.5, 'O patrimônio é a base do banco, por isso o P/VP é o múltiplo principal.'], ['roe5', 2, 15, 10, 'ROE alto por vários anos separa os bons bancos.'], ['pl', 2, 8, 14], ['dy', 2, 6, 3], ['epsg', 2, 8, 0], ['nip', 2, 10, 8], ['payout', 1], ['dsh5', 1, 1, 6]],
+    skip: {...SKIP_DEBT_FIN, mrg: 'a receita do banco é a receita bruta de juros, a margem não compara bem'},
+    nota: 'Dívida é a matéria-prima do banco (depósitos e captações), por isso dívida/EBITDA, EV/EBITDA e margem EBITDA ficam de fora. O que pesa: ROE alto e constante, preço sobre o patrimônio (P/VP), inadimplência e índice de Basileia (estes dois ainda não estão na base).'},
+  {id: 'seguros', nome: 'Seguradoras e previdência', re: /segur|previd|insurance|resseg/i,
+    core: [['roe', 3, 18, 12, 'Seguradora boa rende muito sobre o capital porque aplica os prêmios antes de pagar os sinistros.'], ['pl', 3, 10, 16], ['roe5', 2, 18, 12], ['dy', 2, 6, 3, 'Precisa de pouco capital para crescer, então costuma distribuir muito.'], ['payout', 2], ['epsg', 2, 8, 0], ['nip', 2, 10, 8], ['mstd', 1, 3, 8], ['pvp', 1, 2.5, 4]],
+    skip: {...SKIP_DEBT_FIN, mrg: 'a receita inclui prêmios repassados, a margem não compara bem'},
+    nota: 'Seguradora não trabalha com dívida: o dinheiro dos prêmios fica em reservas e é aplicado até virar indenização. Por isso dívida e EBITDA ficam de fora. O que importa: ROE alto e estável, lucro todo ano, dividendos e o índice combinado (sinistros + despesas ÷ prêmios), que ainda não está na base.'},
+  {id: 'imoveis', nome: 'Shoppings, imóveis e REITs', re: /explora[cç][aã]o de im[oó]veis|shopping|reit|real estate|propriedades|im[oó]veis/i,
+    core: [['dy', 3, 6, 4, 'O retorno vem dos aluguéis distribuídos.'], ['pvp', 3, 1, 1.5, 'O valor dos imóveis está no patrimônio.'], ['ndE', 2, 5, 8], ['mebitda', 2, 60, 40], ['ev', 2, 12, 18], ['revg', 1, 6, 2], ['payout', 1]],
+    skip: {pl: 'o lucro inclui reavaliação de imóveis, o P/L engana', r40: 'é regra de tecnologia', psr: 'pouco útil para imóveis'},
+    nota: 'O lucro contábil sobe e desce com a reavaliação dos imóveis, por isso o P/L engana. Pesam o rendimento, o desconto sobre o patrimônio e a dívida. Vacância, cap rate e FFO por cota ainda não estão na base.'},
+  {id: 'construcao', nome: 'Incorporadoras e construtoras', re: /incorpora|constru[cç][aã]o civil|homebuild|edifica|residential construction/i,
+    core: [['pvp', 3, 1.2, 2, 'O patrimônio inclui os terrenos e os imóveis em estoque.'], ['roe', 3, 15, 8], ['pl', 2, 8, 14], ['ndEq', 2, 0.3, 0.8, 'A dívida medida contra o patrimônio, porque o EBITDA de incorporadora não reflete o caixa.'], ['mrg', 2, 10, 5], ['roe5', 1, 15, 8], ['dy', 1, 5, 2], ['revg', 1, 10, 0]],
+    skip: {ndE: 'o EBITDA de incorporadora não reflete o caixa da obra', ev: 'idem', evebit: 'idem', mebitda: 'idem', r40: 'é regra de tecnologia'},
+    nota: 'Incorporadora vende o imóvel na planta e reconhece a receita aos poucos, conforme a obra anda: EBITDA e dívida/EBITDA confundem. O que pesa é o preço sobre o patrimônio, o ROE e a dívida sobre o patrimônio. Lançamentos, vendas e distratos ainda não estão na base.'},
+  {id: 'concessoes', nome: 'Concessões (rodovias, aeroportos, ferrovias e portos)', re: /rodovi|aeroport|ferrovi|portu[aá]ri|concess|explora[cç][aã]o de rodovias|railroad|marine|toll|infraestrutura/i,
+    core: [['ev', 3, 8, 11, 'Múltiplo mais usado em concessão, porque o P/L é distorcido pela amortização.'], ['ndE', 3, 3.5, 5, 'Concessão exige muito investimento: a dívida é normal, mas precisa caber no EBITDA.'], ['mebitda', 3, 50, 30, 'Mostra a força da tarifa e do tráfego.'], ['revg', 2, 8, 3], ['roe', 2, 12, 6], ['fcly', 2, 6, 2], ['dy', 1, 6, 2], ['pl', 1, 12, 20], ['roic', 1, 10, 6]],
+    skip: {r40: 'é regra de tecnologia', psr: 'pouco útil em concessão'},
+    nota: 'Concessão tem prazo para acabar e pede investimento pesado. O EBITDA mostra a força do negócio, a dívida precisa caber nele (até cerca de 3,5x é comum em rodovias) e o P/L engana porque a amortização do direito da concessão derruba o lucro contábil. O tempo que falta das concessões e o tráfego ainda não estão na base.'},
+  {id: 'eletricas', nome: 'Energia elétrica', re: /energia el[eé]trica|el[eé]tric|utilities|transmiss|gera[cç][aã]o de energia|distribui[cç][aã]o de energia/i,
+    core: [['dy', 3, 6, 3, 'Receita previsível e regulada permite pagar muito dividendo.'], ['ndE', 3, 3.5, 5, 'Pode ter mais dívida que a média, mas acima de ~3,5x o EBITDA pesa.'], ['mebitda', 2, 40, 20], ['ev', 2, 7, 10], ['roe', 2, 12, 7], ['pl', 2, 10, 16], ['payout', 1], ['fcly', 1, 6, 0], ['revg', 1, 6, 0]],
+    skip: {r40: 'é regra de tecnologia', psr: 'pouco útil em empresa regulada'},
+    nota: 'Elétricas têm receita regulada e previsível: costumam pagar muito dividendo e podem ter mais dívida que a média. Transmissoras são as mais estáveis; distribuidoras dependem de perdas e inadimplência; geradoras, do preço da energia e da chuva.'},
+  {id: 'saneamento', nome: 'Saneamento', re: /saneamento|\b[aá]gua\b|water/i,
+    core: [['ev', 3, 7, 10], ['ndE', 3, 3, 4.5], ['mebitda', 2, 40, 25], ['roe', 2, 12, 6], ['revg', 2, 8, 3], ['pl', 2, 12, 18], ['dy', 1, 5, 1], ['fcly', 1, 3, -5, 'Caixa livre baixo é normal enquanto a empresa investe para universalizar o serviço.']],
+    skip: {r40: 'é regra de tecnologia', psr: 'pouco útil em empresa regulada'},
+    nota: 'Saneamento tem receita regulada e metas de universalização até 2033, o que exige investimento alto: caixa livre baixo é normal. Pesam o preço sobre o EBITDA, a dívida e a eficiência (margem).'},
+  {id: 'telecom', nome: 'Telecomunicações', re: /telecom|telefon|wireless|cable/i,
+    core: [['dy', 3, 6, 3], ['fcly', 3, 7, 3, 'Setor maduro: o que sobra de caixa é o que volta ao acionista.'], ['ndE', 2, 2.5, 3.5], ['mebitda', 2, 35, 25], ['ev', 2, 5, 8], ['roe', 1, 10, 5], ['pl', 1, 12, 20], ['revg', 1, 5, 0]],
+    skip: {r40: 'é regra de tecnologia'},
+    nota: 'Telecom é um negócio maduro, com investimento constante em rede: pesam o caixa livre, os dividendos e a dívida.'},
+  {id: 'commodities', nome: 'Commodities (mineração, petróleo, siderurgia, papel e química)', re: /minera|minerais met[aá]licos|siderurg|petr[oó]leo|\bg[aá]s\b|papel e celulose|celulose|qu[ií]mic|metals|mining|\boil\b|steel|alum[ií]n|fertiliz|carv[aã]o|explora[cç][aã]o, refino/i,
+    core: [['ev', 3, 5, 8, 'Lucro de commodity oscila: o EV/EBITDA e a dívida dizem mais que o P/L.'], ['ndE', 3, 2, 3, 'Dívida baixa é o que faz a empresa atravessar o ciclo ruim.'], ['mebitda', 2, 30, 15, 'Custo baixo (margem alta) é a única vantagem de quem não escolhe o preço.'], ['fcly', 2, 8, 3], ['dy', 2, 6, 2], ['roe', 2, 15, 6], ['pl', 1, 8, 15], ['mstd', 1, 5, 12]],
+    skip: {r40: 'é regra de tecnologia', psr: 'pouco útil em commodity'},
+    nota: 'Quem vende commodity não escolhe o preço: o lucro sobe e desce com o ciclo. Pesam dívida baixa, custo baixo e caixa livre. Cuidado: P/L muito baixo no topo do ciclo costuma ser armadilha, porque o lucro tende a cair.'},
+  {id: 'tech', nome: 'Tecnologia e software', re: /software|programas e servi|tecnologia|semicondut|internet|computa|it services|semiconductor|interactive media|eletr[oô]nic/i,
+    core: [['revg', 3, 15, 5, 'Crescimento é o principal motor de valor.'], ['r40', 3, 40, 20], ['mrg', 2, 15, 0], ['roic', 2, 15, 5], ['fcly', 2, 3, 0], ['dsh5', 2, 2, 8, 'Empresas de tecnologia pagam muito em ações e diluem os sócios.'], ['ev', 1, 20, 35], ['pl', 1, 30, 60], ['ndE', 1, 1, 3]],
+    skip: {},
+    nota: 'Em tecnologia o que cria valor é crescer com margem: a regra dos 40 junta os dois. P/L alto é comum; vale olhar a diluição (pagamento em ações) e a margem de caixa.'},
+  {id: 'saude', nome: 'Saúde', re: /sa[uú]de|m[eé]dic|hospital|medicament|farmac|biotech|health|pharma|diagn[oó]stic|drogaria/i,
+    core: [['revg', 3, 10, 3], ['mebitda', 2, 18, 8], ['roe', 2, 15, 6], ['ndE', 2, 2.5, 4], ['ev', 2, 10, 16], ['pl', 2, 20, 35], ['roic', 1, 12, 5], ['fcly', 1, 4, 0], ['mrg', 1, 8, 2]],
+    skip: {r40: 'é regra de tecnologia'},
+    nota: 'Saúde cresce com o envelhecimento da população; pesam crescimento, margem e dívida (muitas aquisições são feitas com dívida).'},
+  {id: 'consumo', nome: 'Consumo básico (alimentos, bebidas, higiene)', re: /alimentos|carnes|bebidas|cervej|a[cç][uú]car|agricultura|higiene|food|beverage|tobacco|household|packaged|personal products|confectioners/i,
+    core: [['roe', 3, 15, 8, 'Marca forte rende muito sobre pouco capital (o caso da Coca-Cola para Buffett).'], ['mebitda', 2, 15, 8], ['mstd', 2, 3, 8, 'Margem estável mostra poder de preço.'], ['ndE', 2, 2.5, 4], ['dy', 2, 4, 1], ['pl', 2, 15, 25], ['nip', 2, 10, 8], ['revg', 1, 6, 0], ['fcly', 1, 5, 0]],
+    skip: {r40: 'é regra de tecnologia'},
+    nota: 'Consumo básico vende o que as pessoas compram em qualquer cenário. Pesam marca (margem estável e ROE alto), dívida e dividendos. Frigoríficos e açúcar são mais cíclicos.'},
+  {id: 'varejo', nome: 'Varejo', re: /com[eé]rcio|varej|tecidos|vestu[aá]rio|cal[cç]ados|eletrodom[eé]sticos|retail|lojas|produtos diversos|department|apparel/i,
+    core: [['revg', 3, 10, 3], ['mrg', 3, 5, 2, 'Varejo trabalha com margem pequena e giro alto.'], ['roe', 3, 15, 8], ['ndE', 2, 1.5, 3, 'Juros altos machucam muito quem tem margem pequena.'], ['fcly', 2, 5, 0], ['pl', 2, 15, 25], ['mebitda', 1, 10, 5], ['ev', 1, 8, 12], ['dsh5', 1, 2, 10]],
+    skip: {r40: 'é regra de tecnologia'},
+    nota: 'Varejo tem margem pequena: crescimento de vendas, eficiência e pouca dívida fazem a diferença. Vendas nas mesmas lojas e estoques ainda não estão na base.'},
+  {id: 'transporte', nome: 'Transporte e logística', re: /transporte|log[ií]stic|aluguel de carros|loca[cç][aã]o|airline|trucking|freight|rental/i,
+    core: [['ndE', 3, 3, 4.5], ['mebitda', 2, 25, 12], ['roe', 2, 12, 6], ['ev', 2, 6, 9], ['roic', 2, 10, 6], ['revg', 2, 10, 3], ['pl', 1, 10, 18], ['fcly', 1, 4, -5]],
+    skip: {r40: 'é regra de tecnologia'},
+    nota: 'Transporte usa muitos ativos (caminhões, aviões, carros) comprados com dívida: pesam a dívida, a margem e o retorno sobre o capital.'},
+  {id: 'industrial', nome: 'Bens industriais e máquinas', re: /m[aá]quinas|equipamentos|material de transporte|material rodovi|motores|industrial|aeroespacial|defesa|machinery|aerospace|electrical equipment/i,
+    core: [['roe', 3, 15, 8], ['roic', 2, 15, 8], ['mrg', 2, 10, 4], ['revg', 2, 8, 2], ['epsg', 2, 8, 0], ['ndE', 2, 2, 3], ['pl', 2, 15, 25], ['ev', 1, 10, 15], ['fcly', 1, 4, 0]],
+    skip: {r40: 'é regra de tecnologia'},
+    nota: 'Indústria de bens de capital acompanha o investimento da economia: pesam rentabilidade, crescimento e dívida.'},
+  {id: 'financeiros', nome: 'Holdings e serviços financeiros', re: /holding|servi[cç]os financeiros|gest[aã]o de recursos|bolsa|asset|capital markets|cr[eé]dito|pagamento/i,
+    core: [['roe', 3, 15, 8], ['pvp', 2, 1.5, 3], ['pl', 2, 12, 20], ['mrg', 2, 20, 8], ['epsg', 2, 8, 0], ['dy', 1, 4, 1], ['nip', 1, 10, 8], ['dsh5', 1, 2, 6]],
+    skip: {mebitda: 'EBITDA pouco útil em empresa financeira', ev: 'idem', evebit: 'idem', ndE: 'a dívida pode ser da operação de crédito', r40: 'é regra de tecnologia'},
+    nota: 'Holdings e empresas financeiras não bancárias: pesam ROE, preço sobre o patrimônio (holding costuma ter desconto) e o lucro por ação.'},
+  {id: 'educacao', nome: 'Educação', re: /educa[cç]/i,
+    core: [['revg', 2, 8, 0], ['mebitda', 2, 25, 12], ['ndE', 3, 2, 3.5], ['roe', 2, 12, 5], ['ev', 2, 7, 11], ['pl', 1, 12, 20], ['fcly', 2, 6, 0]],
+    skip: {r40: 'é regra de tecnologia'}, nota: 'Educação privada depende de alunos pagantes e de financiamento estudantil: pesam dívida, margem e caixa.'},
+  {id: 'geral', nome: 'Empresas em geral', re: /./,
+    core: [['roe', 3, 15, 8], ['mrg', 2, 10, 3], ['revg', 2, 8, 2], ['ndE', 2, 2.5, 4], ['pl', 2, 15, 25], ['ev', 2, 8, 12], ['roic', 1, 12, 6], ['dy', 1, 4, 1], ['fcly', 1, 4, 0]],
+    skip: {r40: 'é regra de tecnologia'}, nota: 'Sem um perfil específico para este segmento: a comparação usa os indicadores mais gerais de qualidade, crescimento, dívida e preço.'}
+];
+const lensFor = (seg, sub, sec) => { for (const x of [seg, sub, sec]) { if (!x) continue; const p = LENS.find(l => l.id !== 'geral' && l.re.test(x)); if (p) return p; } return LENS[LENS.length - 1]; };
+
+/* ---------- dados de cada empresa: 12 meses pelos balanços + histórico anual ---------- */
+S.lens = S.lens || {};
+async function lensLoad(syms) {
+  const need = syms.filter(s => !S.lens[s]);
+  if (!need.length) return;
+  need.forEach(s => S.lens[s] = {loading: true});
+  await Promise.all(need.map(async s => { await Promise.all([ftLoad(s, 'A'), ftLoad(s, 'Q')]); S.lens[s] = {ok: true}; }));
+  lensPaint();
+}
+function lensCalc(sym, peer) {
+  const A = ftBuild(sym, 'A'); if (!A) return null;
+  const rows = A.rows.filter(r => r.rev != null || r.ni != null);
+  let T = null; try { T = ftTTM(sym); } catch (e) {}
+  const last = rows[rows.length - 1];
+  const px = N(peer?.price) || T?.px || last?.px;
+  /* units (SANB11, KLBN11, TAEE11…): o balanço conta ações e o preço é da unit, que junta várias */
+  const shNow = (T || last)?.sh, pm = N(peer?.mcap), u = shNow > 0 && px > 0 && pm > 0 ? (px * shNow) / pm : 1, uk = Math.round(u);
+  if (uk >= 2 && uk <= 6 && Math.abs(u / uk - 1) < 0.08) [T, ...rows].filter(Boolean).forEach(x => { if (x.sh) x.sh /= uk; if (x.eps != null) x.eps *= uk; if (x.dps != null) x.dps *= uk; if (x.epsT != null) x.epsT *= uk; });
+  const base = T || (last ? {...last} : null); if (!base) return null;
+  const r = {...base, px}; ftInd([{...(T ? last : rows[rows.length - 2]) || {}}, r], 'A');
+  const m = {};
+  m.rev = r.rev; m.ebitda = r.ebitda; m.ni = r.ni ?? r.niT; m.mcap = r.mcap || N(peer?.mcap) || null; m.liq = N(peer?.liq_value) || null;
+  m.mebitda = r.mebitda; m.mrg = r.mrg; m.mebit = r.rev && r.ebit != null ? r.ebit / r.rev * 100 : null;
+  m.roe = r.roe ?? (peer?.roe != null ? N(peer.roe) : null);
+  const cap = (r.eq || 0) + (r.nd || 0); m.roic = r.ebit != null && cap > 0 && r.eq > 0 ? r.ebit * 0.66 / cap * 100 : null;
+  m.ndE = r.ndE; m.ndEq = r.eq > 0 && r.nd != null ? r.nd / r.eq : null; m.ndNi = r.nd != null && m.ni > 0 ? Math.max(0, r.nd) / m.ni : null;
+  m.pl = r.pl ?? (peer?.pe > 0 ? N(peer.pe) : null); m.pvp = r.pvp ?? (peer?.pb > 0 ? N(peer.pb) : null); m.ev = r.ev;
+  m.evebit = m.mcap && r.nd != null && r.ebit > 0 ? (m.mcap + r.nd) / r.ebit : null; m.psr = m.mcap && r.rev > 0 ? m.mcap / r.rev : null;
+  m.fcly = m.mcap && r.fcl != null ? r.fcl / m.mcap * 100 : null;
+  m.dy = peer?.dy != null ? N(peer.dy) : r.dy; m.payout = r.payout; m.ret = r.ret;
+  m.revg = peer?.rev_cagr != null ? N(peer.rev_cagr) : null; m.epsg = peer?.eps_cagr != null ? N(peer.eps_cagr) : null;
+  // histórico anual (até 10 anos)
+  const H = rows.slice(-10), H5 = rows.slice(-5);
+  const roes = H5.map(x => x.roe).filter(v => v != null && isFinite(v)); m.roe5 = roes.length >= 3 ? roes.reduce((s, v) => s + v, 0) / roes.length : null;
+  const nis = H.filter(x => x.ni != null); m.nip = nis.length >= 3 ? {k: nis.filter(x => x.ni > 0).length, n: nis.length} : null;
+  const mg = H5.map(x => x.mrg).filter(v => v != null && isFinite(v) && Math.abs(v) < 200);
+  if (mg.length >= 4) { const av = mg.reduce((s, v) => s + v, 0) / mg.length; m.mstd = Math.sqrt(mg.reduce((s, v) => s + (v - av) ** 2, 0) / mg.length); }
+  const sh0 = H5[0]?.sh, sh1 = H5[H5.length - 1]?.sh; m.dsh5 = H5.length >= 4 && sh0 > 0 && sh1 > 0 ? (sh1 / sh0 - 1) * 100 : null;
+  const a1 = rows[rows.length - 1], a0 = rows[rows.length - 2]; m.revg1 = a1?.rev > 0 && a0?.rev > 0 ? (a1.rev / a0.rev - 1) * 100 : null;
+  m.r40 = m.revg1 != null && r.fcl != null && r.rev > 0 ? m.revg1 + r.fcl / r.rev * 100 : null;
+  if (m.epsg == null) { const e0 = H5[0]?.eps, e1 = H5[H5.length - 1]?.eps; if (H5.length >= 5 && e0 > 0 && e1 > 0) m.epsg = (Math.pow(e1 / e0, 1 / (H5.length - 1)) - 1) * 100; }
+  m.fcfPos = H5.filter(x => x.fcl != null).length >= 3 ? {k: H5.filter(x => x.fcl > 0).length, n: H5.filter(x => x.fcl != null).length} : null;
+  m.ttm = !!T; m.ate = r.pe; m.moeda = A.moeda;
+  return m;
+}
+const lensFmt = (k, v, ccy) => {
+  if (v == null || (typeof v === 'number' && !isFinite(v))) return '—';
+  const t = LM[k]?.t;
+  if (t === 'r') return `${v.k} de ${v.n}`;
+  if (t === 'm') return bigMoney(v, ccy);
+  if (t === 'p') return (LM[k].sign && v > 0 ? '+' : '') + fmtN(v, Math.abs(v) < 10 ? 1 : 0) + '%';
+  if (t === 'pp') return fmtN(v, 1) + ' p.p.';
+  if (t === 'y') return v === 0 ? 'sem dívida' : fmtN(v, 1) + (v < 2 ? ' ano' : ' anos');
+  return (k === 'ndE' || k === 'ndEq') && v < 0 ? 'caixa líquido' : fmtN(v, v >= 100 ? 0 : 1) + 'x';
+};
+const lensVal = (k, v) => v == null ? null : LM[k]?.t === 'r' ? v.k / v.n * 10 : (LM[k]?.pos && v <= 0) ? null : v;
+/* nota 0–100 de um valor na faixa do segmento (boa → 100, ruim → 0) */
+function lensBand(v, dir, good, bad) {
+  if (v == null || good == null || bad == null || !dir) return null;
+  if (dir > 0) return v >= good ? 100 : v <= bad ? 0 : (v - bad) / (good - bad) * 100;
+  return v <= good ? 100 : v >= bad ? 0 : (bad - v) / (bad - good) * 100;
+}
+
+/* ---------- painel 1: setor e segmento ---------- */
+S.sev = S.sev || {};
+async function sevLoad(sym) { if (S.sev[sym]) return; S.sev[sym] = {loading: true}; try { S.sev[sym] = await DB.action('sector_eval', {symbol: sym}) || {}; } catch (e) { S.sev[sym] = {erro: friendly(e)}; } sevPaint(); lensPaint(); }
+function sevPaint() { const p = document.getElementById('sev-panel'); if (!p) return; const t = document.createElement('div'); t.innerHTML = sevPanel(normSym(S.fl.sym)); p.replaceWith(t.firstElementChild); }
+const SEV_COLS = [['ytd', 'No ano', 1, 'p'], ['y1', '12 meses', 1, 'p'], ['roe', 'ROE', 1, 'p0'], ['margin', 'Margem líquida', 1, 'p0'], ['revg', 'Receita cresce', 1, 'p0'], ['epsg', 'Lucro cresce', 1, 'p0'], ['nde', 'Dívida/EBITDA', -1, 'x'], ['pe', 'P/L', -1, 'x'], ['pb', 'P/VP', -1, 'x'], ['dy', 'Dividendos', 1, 'p0']];
+const sevF = (t, v) => v == null ? '—' : t === 'p' ? pctS(N(v), 1) : t === 'x' ? fmtN(N(v), N(v) >= 10 ? 1 : 2) + 'x' : fmtN(N(v), 1) + '%';
+function sevPanel(sym) {
+  const E = S.sev[sym]; if (!E) setTimeout(() => sevLoad(sym), 0);
+  const wrap = b => `<section class="panel sev-panel" id="sev-panel"><div class="panel-h" style="flex-wrap:wrap;gap:8px"><h3 style="margin:0;margin-right:auto">Setor e segmento</h3></div>${b}</section>`;
+  if (!E || E.loading) return wrap('<div class="skel" style="height:200px"></div>');
+  if (E.erro) return wrap(`<p class="faint">${esc(E.erro)}</p>`);
+  const G = E.grupos || [], mk = G.find(g => g.nivel === 'mercado') || {}, secs = G.filter(g => g.nivel === 'setor');
+  const sec = secs.find(g => g.sec === E.setor) || {}, segs = G.filter(g => g.nivel === 'segmento'), my = segs.find(g => g.seg === E.segmento && g.sub === E.subsetor) || segs.find(g => g.seg === E.segmento) || {};
+  const rankY = secs.filter(g => g.ytd != null).sort((a, b) => N(b.ytd) - N(a.ytd)), pos = rankY.findIndex(g => g.sec === E.setor) + 1;
+  const cmp = (a, b, dir, tol) => a == null || b == null ? 0 : (N(a) - N(b)) * dir > tol ? 1 : (N(b) - N(a)) * dir > tol ? -1 : 0;
+  const lines = [];
+  // 1) setor contra a bolsa
+  if (sec.ytd != null && mk.ytd != null) {
+    const d = N(sec.ytd) - N(mk.ytd);
+    lines.push(`<li><b>O setor ${esc(E.setor)}</b> ${d > 3 ? 'está <b class="pos">melhor que a bolsa</b>' : d < -3 ? 'está <b class="neg">pior que a bolsa</b>' : 'anda <b>junto com a bolsa</b>'} no ano: ${pctS(N(sec.ytd), 1)} contra ${pctS(N(mk.ytd), 1)}${pos ? ` (${pos}º de ${rankY.length} setores)` : ''}. ${sec.up != null && sec.nr ? `${sec.up} de ${sec.nr} empresas dele subiram.` : ''}</li>`);
+  }
+  // 2) fundamentos do setor contra o mercado
+  const fz = [cmp(sec.roe, mk.roe, 1, 1.5) > 0 ? 'rende mais sobre o patrimônio (ROE)' : cmp(sec.roe, mk.roe, 1, 1.5) < 0 ? 'rende menos sobre o patrimônio (ROE)' : '', cmp(sec.revg, mk.revg, 1, 2) > 0 ? 'cresce mais' : cmp(sec.revg, mk.revg, 1, 2) < 0 ? 'cresce menos' : '', cmp(sec.nde, mk.nde, -1, 0.4) > 0 ? 'deve menos' : cmp(sec.nde, mk.nde, -1, 0.4) < 0 ? 'deve mais' : '', cmp(sec.pe, mk.pe, -1, 1.5) > 0 ? 'está mais barato pelo P/L' : cmp(sec.pe, mk.pe, -1, 1.5) < 0 ? 'está mais caro pelo P/L' : ''].filter(Boolean);
+  const andJ = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1] : a[0] || '';
+  if (fz.length) lines.push(`<li>Comparado com a empresa típica da bolsa, o setor <b>${andJ(fz)}</b>.</li>`);
+  // 3) segmento contra o setor
+  if (my.seg && segs.length > 1) {
+    const ok = [], bad = [];
+    [['ytd', 1, 3, 'sobe mais no ano', 'sobe menos no ano'], ['roe', 1, 1.5, 'é mais rentável', 'é menos rentável'], ['revg', 1, 2, 'cresce mais', 'cresce menos'], ['nde', -1, 0.4, 'deve menos', 'deve mais'], ['pe', -1, 1.5, 'está mais barato', 'está mais caro']]
+      .forEach(([k, dir, tol, g, b]) => { const c = cmp(my[k], k === 'ytd' ? sec.ytd : sec[k], dir, tol); if (c > 0) ok.push(g); if (c < 0) bad.push(b); });
+    const verdict = (sec.ytd != null && my.ytd != null) ? (N(sec.ytd) >= N(mk.ytd ?? 0) ? (N(my.ytd) >= N(sec.ytd) ? 'Setor forte e segmento forte.' : 'Setor forte, mas o segmento está ficando para trás.') : (N(my.ytd) >= N(sec.ytd) ? 'Setor fraco, mas o segmento se defende melhor que ele.' : 'Setor fraco e segmento fraco.')) : '';
+    lines.push(`<li><b>O segmento ${esc(my.seg)}</b> (${my.n} ${my.n === 1 ? 'empresa' : 'empresas'}) ${ok.length ? '<span class="pos">' + andJ(ok) + '</span>' : ''}${ok.length && bad.length ? ', mas ' : ''}${bad.length ? '<span class="neg">' + andJ(bad) + '</span>' : ''}${!ok.length && !bad.length ? 'fica perto da mediana do setor' : ''} que o setor. <b>${verdict}</b></li>`);
+  }
+  // 4) destaques do setor
+  const top = (k, dir) => segs.filter(g => g[k] != null && g.n >= 1).sort((a, b) => (N(b[k]) - N(a[k])) * dir)[0];
+  const hl = [[top('ytd', 1), 'sobe mais no ano', g => pctS(N(g.ytd), 1)], [top('revg', 1), 'cresce mais', g => fmtN(N(g.revg), 1) + '% ao ano'], [top('roe', 1), 'mais rentável', g => 'ROE ' + fmtN(N(g.roe), 1) + '%'], [top('nde', -1) && segs.filter(g => g.nde != null).length > 1 ? segs.filter(g => g.nde != null).sort((a, b) => N(b.nde) - N(a.nde))[0] : null, 'mais endividado', g => fmtN(N(g.nde), 1) + 'x o EBITDA']]
+    .filter(h => h[0]).map(([g, t, f]) => `<span class="sev-hl ${g.seg === my.seg ? 'me' : ''}"><span class="faint">${t}</span> <b>${esc(g.seg)}</b> <span class="num">${f(g)}</span></span>`);
+  // tabela dos segmentos
+  const head = `<tr><th>Segmento</th><th class="r">Empresas</th>${SEV_COLS.map(c => `<th class="r">${c[1]}</th>`).join('')}</tr>`;
+  const cell = (g, c, ref) => { const v = g[c[0]], r = ref?.[c[0]]; const cls = ref && v != null && r != null && Math.abs(N(v) - N(r)) > (c[3] === 'x' ? 0.3 : 1) ? ((N(v) - N(r)) * c[2] > 0 ? 'pos' : 'neg') : ''; return `<td class="r num ${cls}">${sevF(c[3], v)}</td>`; };
+  const segRows = segs.slice().sort((a, b) => N(b.mcap) - N(a.mcap)).map(g => `<tr class="${g === my ? 'sev-me' : ''}"><td><button type="button" class="sf-lnk" data-sev-go="${esc(JSON.stringify([E.setor, g.sub, g.seg]))}" title="Abrir no funil de setores">${esc(g.seg)}</button>${E.regiao === 'BR' && g.sub && g.sub !== g.seg ? ` <span class="faint">· ${esc(g.sub)}</span>` : ''}</td><td class="r num">${g.n}</td>${SEV_COLS.map(c => cell(g, c, sec)).join('')}</tr>`).join('');
+  const chain = [['Setor', E.setor, 'A área ampla da economia'],
+    E.subsetor && E.subsetor !== E.setor && E.subsetor !== E.segmento ? [E.regiao === 'BR' ? 'Subsetor' : 'Grupo', E.subsetor, 'Um grupo de negócios parecidos dentro do setor'] : null,
+    ['Segmento', E.segmento, 'O tipo de negócio específico da empresa']].filter(Boolean);
+  const body = `<div class="sev-chain">${chain.map(x => `<span class="sev-ch" title="${esc(x[2])}"><span class="faint">${x[0]}</span><b>${esc(x[1])}</b></span>`).join('<span class="sev-ar" aria-hidden="true">›</span>')}</div>
+    <details class="sev-what"><summary>Qual a diferença entre setor e segmento?</summary><p>O <b>setor</b> é a área ampla da economia (por exemplo, Bens Industriais ou Financeiro). O <b>segmento</b> é o tipo de negócio específico dentro dele (Exploração de Rodovias, Bancos, Seguradoras). Empresas do mesmo segmento vivem das mesmas coisas e podem ser comparadas diretamente; empresas do mesmo setor nem sempre (um banco e uma seguradora estão no Financeiro, mas ganham dinheiro de formas diferentes). Por isso um setor pode ir bem enquanto um segmento dele vai mal, e o contrário.</p></details>
+    <ul class="sev-lines">${lines.join('')}</ul>
+    ${hl.length ? `<div class="sev-hls"><span class="faint" style="margin-right:4px">Destaques do setor:</span>${hl.join('')}</div>` : ''}
+    <div class="tbl-wrap" style="margin-top:12px"><table class="tbl sev-tbl"><thead>${head}</thead><tbody>${segRows}
+      <tr class="dz-med"><td>Setor (mediana)</td><td class="r num">${sec.n || '—'}</td>${SEV_COLS.map(c => cell(sec, c, null)).join('')}</tr>
+      <tr class="dz-med"><td>Bolsa toda (mediana)</td><td class="r num">${mk.n || '—'}</td>${SEV_COLS.map(c => cell(mk, c, null)).join('')}</tr></tbody></table></div>
+    <p class="faint sev-note">Verde: melhor que a mediana do setor; vermelho: pior. Desempenho só de preço, ponderado pelo valor de mercado (fechamentos semanais até ${E.ate ? wcDate(E.ate) : '—'}); os demais são medianas das empresas negociadas (${E.regiao === 'BR' ? 'acima de R$ 500 mil por dia' : 'acima de US$ 1 mi por dia'}). "Crescer" é a média ao ano em 5 anos. Não é recomendação.</p>`;
+  return wrap(body);
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-sev-go]'); if (!b) return; const E = S.sev[normSym(S.fl.sym)]; S.sf.region = E?.regiao || 'BR'; S.sf.path = JSON.parse(b.dataset.sevGo); S.sf.tab = 'seg'; location.hash = '#setores'; });
+
+/* ---------- painel 2: comparação do mais ideal ao menos ideal ---------- */
+S.lensAll = S.lensAll || false;
+function lensPaint() { const p = document.getElementById('lens-panel'); if (!p) return; const sym = normSym(S.fl.sym), P = S.dz.peers?.[sym]; if (!P?.peers) return; const t = document.createElement('div'); t.innerHTML = cmpHtml(P.peers, sym); p.replaceWith(t.firstElementChild); }
+cmpHtml = function (peers, sym) {
+  const sel = (S.cmp[sym] ||= peers.filter(p => !(p.me || p.symbol === sym)).sort((a, b) => N(b.mcap) - N(a.mcap)).slice(0, 3).map(p => p.symbol));
+  const me = peers.find(p => p.me || p.symbol === sym), cols = [me, ...sel.map(s => peers.find(p => p.symbol === s)).filter(Boolean)].filter(Boolean);
+  const others = peers.filter(p => !(p.me || p.symbol === sym));
+  const P = S.dz.peers?.[sym] || {}, E = S.sev[sym], segMed = E && !E.loading && !E.erro ? (E.grupos || []).find(g => g.nivel === 'segmento' && g.seg === E.segmento) : null;
+  const L = lensFor(P.segment || P.industry || me?.industry, P.subsector, P.sector || me?.sector), ccy = me?.currency || (isBR(sym) ? 'BRL' : 'USD');
+  const pick = `<div class="cmp-pick">${others.map(p => `<button class="chip ${sel.includes(p.symbol) ? 'on' : ''}" data-cmp="${esc(p.symbol)}" aria-pressed="${sel.includes(p.symbol)}">${esc(p.symbol.replace('.SA', ''))}</button>`).join('')}</div>`;
+  const head = `<div class="panel-h" style="flex-wrap:wrap;gap:10px;align-items:flex-start"><div style="margin-right:auto;max-width:720px"><h4 style="margin:0">Comparar lado a lado: o que importa em ${esc(L.nome.toLowerCase())}</h4>
+      <p class="faint" style="margin:2px 0 0;font-size:.8rem">Escolha até 3 concorrentes. Os indicadores vêm na ordem do que mais pesa neste tipo de negócio; ★ marca o melhor de cada linha.</p>
+      <button class="btn sm" style="margin-top:6px" data-cmpc-go="${esc(cols.map(c => c.symbol).join(','))}">${ic('trendup')}Ver a cotação lado a lado (com e sem dividendos)</button></div>${pick}</div>`;
+  cols.forEach(c => { if (!S.lens[c.symbol]) setTimeout(() => lensLoad(cols.map(x => x.symbol)), 0); });
+  if (!E) setTimeout(() => sevLoad(sym), 0);
+  const ready = cols.every(c => S.lens[c.symbol]?.ok);
+  if (!ready) return `<div class="panel cmp lens-panel" id="lens-panel" style="margin-top:16px">${head}<div class="skel" style="height:320px"></div><p class="faint" style="font-size:.78rem">Lendo os balanços de ${cols.map(c => esc(c.symbol.replace('.SA', ''))).join(', ')}…</p></div>`;
+  const M = cols.map(c => lensCalc(c.symbol, c) || {});
+  const MED = {pl: segMed?.pe, pvp: segMed?.pb, dy: segMed?.dy, roe: segMed?.roe, mrg: segMed?.margin, ndE: segMed?.nde, revg: segMed?.revg, epsg: segMed?.epsg, payout: segMed?.payout};
+  const coreK = L.core.map(c => c[0]), skip = L.skip || {};
+  const restK = ['mebitda', 'mebit', 'mrg', 'roe', 'roe5', 'roic', 'revg', 'revg1', 'epsg', 'ndE', 'ndEq', 'ndNi', 'pl', 'pvp', 'ev', 'evebit', 'psr', 'fcly', 'dy', 'payout', 'ret', 'dsh5', 'nip', 'mstd', 'r40', 'rev', 'ebitda', 'ni', 'mcap', 'liq']
+    .filter(k => !coreK.includes(k) && !skip[k]);
+  // nota de cada empresa: metade pela faixa de referência do segmento, metade pela posição entre as comparadas
+  const score = cols.map(() => ({s: 0, w: 0, parts: []}));
+  L.core.forEach(([k, w, good, bad]) => {
+    const dir = LM[k]?.d; if (!dir) return;
+    const v = M.map(m => lensVal(k, m[k])), ok = v.filter(x => x != null); if (!ok.length) return;
+    const lo = Math.min(...ok), hi = Math.max(...ok);
+    v.forEach((x, i) => { if (x == null) return; const rel = hi === lo ? 50 : (dir > 0 ? (x - lo) / (hi - lo) : (hi - x) / (hi - lo)) * 100, band = lensBand(x, dir, good, bad), sc = band == null ? rel : (rel + band) / 2;
+      score[i].s += sc * w; score[i].w += w; score[i].parts.push([k, sc]); });
+  });
+  const order = cols.map((c, i) => ({c, i, n: score[i].w ? score[i].s / score[i].w : null, parts: score[i].parts})).sort((a, b) => (b.n ?? -1) - (a.n ?? -1));
+  const best = (k) => { const dir = LM[k]?.d; if (!dir) return -1; const v = M.map(m => lensVal(k, m[k])), ok = v.filter(x => x != null); if (ok.length < 2) return -1; const t = dir > 0 ? Math.max(...ok) : Math.min(...ok); return v.indexOf(t); };
+  const row = (k, core) => {
+    const def = LM[k], ce = L.core.find(c => c[0] === k), bi = best(k), w = ce ? ce[1] : 0;
+    const why = ce?.[4] ? ` · ${ce[4]}` : '', refV = def.t === 'r' ? `${ce?.[2]} de 10 anos` : ce ? lensFmt(k, ce[2], ccy) : '';
+    const ref = ce && ce[2] != null ? `<span class="lens-ref" title="Faixa de referência para ${esc(L.nome.toLowerCase())}">${def.t === 'r' ? 'bom: lucro em' : def.d > 0 ? 'bom acima de' : 'bom abaixo de'} ${refV}</span>` : '';
+    const med = MED[k] != null ? lensFmt(k, N(MED[k]), ccy) : '—';
+    return `<tr class="${core ? 'lens-core' : 'lens-more'}"><td><span class="lens-l"${glAttr(def.gl, '')}>${esc(def.l)}</span>${core ? `<span class="lens-w" title="Peso ${w} de 3 neste tipo de negócio${esc(why)}">${'●'.repeat(w)}<span>${'●'.repeat(3 - w)}</span></span>` : ''}${ref}</td>
+      ${cols.map((c, i) => { const v = M[i][k], vv = lensVal(k, v), band = ce ? lensBand(vv, def.d, ce[2], ce[3]) : null, cls = band == null ? '' : band >= 99 ? 'lens-good' : band <= 1 ? 'lens-bad' : '';
+        return `<td class="num ${i === bi ? 'cmp-best' : ''} ${i === 0 ? 'cmp-me' : ''} ${cls}"${glAttr(def.gl, `${c.symbol.replace('.SA', '')}: ${lensFmt(k, v, ccy)}`)}>${esc(lensFmt(k, v, ccy))}${i === bi ? ' ★' : ''}</td>`; }).join('')}
+      <td class="num faint lens-med">${med}</td></tr>`;
+  };
+  let lastWhy = ''; const SG = {};
+  Object.entries(skip).forEach(([k, why]) => { if (why === 'idem') why = lastWhy; lastWhy = why; if (!LM[k] || k === 'r40') return; (SG[why] ||= []).push(k); });
+  const skipTxt = Object.entries(SG).map(([why, ks]) => ({ks, why}));
+  const rank = order.map((o, j) => { const st = o.parts.slice().sort((a, b) => b[1] - a[1]), up = st.filter(p => p[1] >= 70).slice(0, 3).map(p => LM[p[0]].l), dn = st.filter(p => p[1] <= 30).slice(-2).map(p => LM[p[0]].l);
+    return `<li class="${o.i === 0 ? 'me' : ''}"><span class="lens-pos">${j + 1}º</span><b>${esc(o.c.symbol.replace('.SA', ''))}</b> <span class="faint">${esc(shortName(o.c.name || ''))}</span><span class="lens-sc num">${o.n == null ? '—' : fmtN(o.n / 10, 1)}<small>/10</small></span>
+      <span class="lens-why">${up.length ? `<span class="pos">forte em ${esc(up.join(', '))}</span>` : ''}${up.length && dn.length ? '; ' : ''}${dn.length ? `<span class="neg">atenção: ${esc(dn.join(', '))}</span>` : ''}</span></li>`; }).join('');
+  // checklist no estilo Buffett
+  const fin = ['bancos', 'seguros', 'financeiros'].includes(L.id);
+  const BF = [
+    ['ROE alto e constante', 'ROE médio de 5 anos acima de 15%', m => m.roe5 == null ? null : [m.roe5 >= 15, fmtN(m.roe5, 1) + '%']],
+    ['Lucro todo ano', 'Lucro em pelo menos 9 dos últimos 10 anos com balanço', m => m.nip == null ? null : [m.nip.k >= Math.min(9, m.nip.n) && m.nip.k >= m.nip.n - 1, `${m.nip.k} de ${m.nip.n}`]],
+    ['Lucro por ação crescendo', 'Lucro por ação maior que há 5 anos', m => m.epsg == null ? null : [m.epsg > 0, pctS(m.epsg, 1) + ' ao ano']],
+    ['Margem estável', 'Margem líquida oscilando até 5 pontos em 5 anos (sinal de poder de preço)', m => m.mstd == null ? null : [m.mstd <= 5, fmtN(m.mstd, 1) + ' p.p.']],
+    !fin && ['Dívida pequena', 'Dívida líquida paga com até 3 anos de lucro', m => m.ndNi == null ? (m.ni > 0 ? null : null) : [m.ndNi <= 3, lensFmt('ndNi', m.ndNi, ccy)]],
+    !fin && ['Gera caixa de verdade', 'Caixa livre positivo em pelo menos 4 de 5 anos', m => m.fcfPos == null ? null : [m.fcfPos.k >= Math.min(4, m.fcfPos.n), `${m.fcfPos.k} de ${m.fcfPos.n}`]],
+    ['Não dilui os sócios', 'Número de ações até 2% maior que há 5 anos (recompra conta a favor)', m => m.dsh5 == null ? null : [m.dsh5 <= 2, pctS(m.dsh5, 1)]],
+    ['Preço razoável', fin ? 'P/L até 12 ou P/VP até 1,5' : 'P/L até 15 ou caixa livre de 6% ou mais do valor de mercado', m => fin ? (m.pl == null && m.pvp == null ? null : [(m.pl > 0 && m.pl <= 12) || (m.pvp > 0 && m.pvp <= 1.5), `P/L ${m.pl > 0 ? fmtN(m.pl, 1) : '—'} · P/VP ${m.pvp > 0 ? fmtN(m.pvp, 2) : '—'}`]) : (m.pl == null && m.fcly == null ? null : [(m.pl > 0 && m.pl <= 15) || (m.fcly >= 6), `P/L ${m.pl > 0 ? fmtN(m.pl, 1) : '—'} · FCL ${m.fcly != null ? fmtN(m.fcly, 1) + '%' : '—'}`])]
+  ].filter(Boolean);
+  const bfRes = BF.map(b => cols.map((c, i) => b[2](M[i]))), bfCount = cols.map((c, i) => { const r = bfRes.map(x => x[i]).filter(Boolean); return [r.filter(x => x[0]).length, r.length]; });
+  const bfTbl = `<table class="lens-bf"><thead><tr><th>Teste</th>${cols.map((c, i) => `<th class="num ${i === 0 ? 'cmp-me' : ''}">${esc(c.symbol.replace('.SA', ''))}<div class="faint" style="font-weight:600">${bfCount[i][0]} de ${bfCount[i][1]}</div></th>`).join('')}</tr></thead>
+    <tbody>${BF.map((b, j) => `<tr><td><b>${esc(b[0])}</b><div class="faint" style="font-size:.74rem">${esc(b[1])}</div></td>${cols.map((c, i) => { const r = bfRes[j][i]; return `<td class="num ${i === 0 ? 'cmp-me' : ''}">${r == null ? '<span class="faint">sem dado</span>' : `<span class="lens-ck ${r[0] ? 'ok' : 'no'}" aria-label="${r[0] ? 'passa' : 'não passa'}">${r[0] ? '✓' : '✗'}</span> ${esc(r[1])}`}</td>`; }).join('')}</tr>`).join('')}</tbody></table>`;
+  const thead = `<thead><tr><th>${esc(L.nome)}</th>${cols.map((c, i) => `<th class="num ${i === 0 ? 'cmp-me' : ''}">${esc(c.symbol.replace('.SA', ''))}<div class="faint" style="font-weight:500;font-size:.72rem">${esc(shortName(c.name || ''))}</div></th>`).join('')}<th class="num faint lens-med">Mediana do segmento</th></tr></thead>`;
+  const asOf = M.map((m, i) => m.ate ? `${cols[i].symbol.replace('.SA', '')} ${m.ttm ? '12 meses até' : 'ano até'} ${wcDate(m.ate)}` : '').filter(Boolean).join(' · ');
+  return `<div class="panel cmp lens-panel" id="lens-panel" style="margin-top:16px">${head}
+    <p class="lens-nota">${esc(L.nota)}</p>
+    ${skipTxt.length ? `<p class="lens-skip faint"><b>Fica de fora:</b> ${skipTxt.map(g => `${esc(g.ks.map(k => LM[k].l).join(', '))} (${esc(g.why)})`).join('; ')}.</p>` : ''}
+    <div class="lens-rank"><h5>Do mais ao menos ideal para ${esc(L.nome.toLowerCase())}</h5><ol>${rank}</ol><p class="faint" style="font-size:.72rem;margin:4px 0 0">Nota de 0 a 10 com os indicadores principais e seus pesos: metade pela faixa de referência do tipo de negócio, metade pela posição entre as empresas comparadas. Serve para organizar a comparação, não é recomendação.</p></div>
+    <div class="md-tbl lens-tbl"><table>${thead}<tbody>
+      <tr class="lens-grp"><td colspan="${cols.length + 2}">O que mais importa aqui</td></tr>${coreK.map(k => row(k, true)).join('')}
+      <tr class="lens-grp"><td colspan="${cols.length + 2}"><button type="button" class="sf-lnk" data-lens-all aria-expanded="${S.lensAll}">${S.lensAll ? 'Esconder' : 'Ver'} os outros ${restK.length} indicadores</button></td></tr>
+      ${S.lensAll ? restK.map(k => row(k, false)).join('') : ''}</tbody></table></div>
+    <div class="lens-bfw"><h5>Checklist no estilo Warren Buffett</h5><p class="faint" style="font-size:.78rem;margin:0 0 8px">Os testes que Buffett descreve nas cartas aos acionistas: negócio que rende muito sobre o capital por muitos anos, lucro previsível, pouca dívida, caixa de verdade, respeito aos sócios e preço razoável.${fin ? ' Para instituições financeiras, os testes de dívida e de caixa ficam de fora.' : ''}</p><div class="md-tbl">${bfTbl}</div></div>
+    <p class="faint" style="font-size:.72rem;margin-top:10px">Balanços da ${isBR(sym) ? 'CVM' : 'SEC'} (${esc(asOf)}) com o preço de hoje; crescimento de 5 anos, valor de mercado e dividendos pela base de fundamentos; mediana do segmento entre as empresas negociadas. ROIC aproximado = EBIT × 66% ÷ (patrimônio + dívida líquida). Passe o mouse em cada indicador para ver o que significa. Não é recomendação de compra ou venda.</p>
+  </div>`;
+};
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-lens-all]'); if (!b) return; S.lensAll = !S.lensAll; lensPaint(); });
+
+/* aba Setor: avaliação do setor no topo; a comparação nova entra no lugar da antiga (p28 já chama cmpHtml) */
+const _tabSetorV948 = tabSetor;
+tabSetor = function () {
+  const h = _tabSetorV948.apply(this, arguments); if (!h.includes('dz-sector')) return h;
+  return h.replace('<div class="dz-sector">', '<div class="dz-sector">' + sevPanel(normSym(S.fl.sym)));
+};
+</script>
+<style>
+.sev-panel{margin:0 0 16px}
+.sev-chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
+.sev-ch{display:inline-flex;flex-direction:column;padding:6px 12px;border-radius:10px;background:var(--surface-2);line-height:1.25}.sev-ch .faint{font-size:.68rem}
+.sev-ar{color:var(--ink-3);font-size:1.1rem}
+.sev-what{margin:0 0 8px;font-size:.84rem}.sev-what summary{cursor:pointer;color:var(--accent);font-weight:600}.sev-what p{margin:6px 0 0;color:var(--ink-2);max-width:78ch}
+.sev-lines{margin:6px 0 10px;padding-left:18px;color:var(--ink-2);font-size:.9rem;line-height:1.55}.sev-lines li{margin:3px 0}
+.sev-hls{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:.82rem}
+.sev-hl{padding:5px 10px;border-radius:999px;background:var(--surface-2)}.sev-hl.me{outline:1.5px solid var(--accent)}
+.sev-tbl td,.sev-tbl th{white-space:nowrap}.sev-tbl tr.sev-me td{background:color-mix(in srgb,var(--accent) 12%,transparent)}.sev-tbl tr.sev-me td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+.sev-note{font-size:.72rem;margin:8px 0 0}
+.lens-nota{margin:4px 0 6px;color:var(--ink-2);font-size:.86rem;max-width:90ch;line-height:1.5}
+.lens-skip{font-size:.78rem;margin:0 0 10px;max-width:90ch}
+.lens-rank{margin:6px 0 14px}.lens-rank h5,.lens-bfw h5{margin:0 0 6px;font-size:.9rem}
+.lens-rank ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.lens-rank li{display:grid;grid-template-columns:32px auto 1fr auto;gap:4px 10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--surface-2)}
+.lens-rank li.me{outline:1.5px solid var(--accent)}.lens-rank .lens-why{grid-column:2/4;font-size:.8rem}.lens-rank .lens-sc{grid-row:1/3;grid-column:4;font-size:1.2rem;font-weight:700}.lens-rank .lens-sc small{font-size:.7rem;color:var(--ink-3);font-weight:500}
+.lens-pos{grid-row:1/3;font-weight:800;color:var(--ink-3)}
+.lens-tbl td:first-child{min-width:230px}
+.lens-l{font-weight:600;cursor:help}
+.lens-w{margin-left:8px;font-size:.6rem;letter-spacing:1px;color:var(--accent)}.lens-w span{color:var(--line)}
+.lens-ref{display:block;font-size:.7rem;color:var(--ink-3);margin-top:1px}
+.lens-grp td{font-size:.72rem;font-weight:700;color:var(--ink-3);padding-top:14px!important;background:transparent!important}
+.lens-tbl td.lens-good:not(.cmp-best){color:var(--pos)}.lens-tbl td.lens-bad{color:var(--neg)}
+.lens-med{font-size:.8rem}
+.lens-bfw{margin-top:16px}
+.lens-bf{width:100%;border-collapse:collapse}.lens-bf td,.lens-bf th{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}.lens-bf th{text-align:left}.lens-bf th.num,.lens-bf td.num{text-align:right}
+.lens-ck{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:.75rem;font-weight:800}.lens-ck.ok{background:color-mix(in srgb,var(--pos) 22%,transparent);color:var(--pos)}.lens-ck.no{background:color-mix(in srgb,var(--neg) 20%,transparent);color:var(--neg)}
+@media (max-width:760px){.lens-tbl td:first-child{min-width:170px}.lens-rank li{grid-template-columns:26px 1fr auto}.lens-rank li>.faint{display:none}}
+</style>
+<style>.lens-bf td:first-child{min-width:190px}@media (max-width:760px){.lens-bf td:first-child{min-width:130px}.lens-bf td:first-child .faint{display:none}}</style>
+<script>
+/* ================= v9.48: voltar para a tela anterior =================
+   Guarda cada tela visitada (seção, empresa aberta, aba do dossiê, caminho no funil de setores) com a posição da rolagem.
+   "Voltar" no topo, Alt+← no teclado e o voltar do Android (window.wsfBack) restauram a anterior. */
+S.nav = {stack: [], cur: null, key: null, busy: false};
+const NAV_FL = ['resultado', 'analise', 'empresa'];
+function navKey() {
+  const v = S.view, k = [v];
+  if (NAV_FL.includes(v) || v === 'resultado') k.push(S.fl?.sym || '', S.fl?.tab || '');
+  if (v === 'setores') k.push(S.sf?.region || '', JSON.stringify(S.sf?.path || []), S.sf?.tab || '');
+  return k.join('|');
+}
+const navSnap = () => ({view: S.view, sym: S.fl?.sym || null, tab: S.fl?.tab || null, sf: S.sf ? {region: S.sf.region, path: (S.sf.path || []).slice(), tab: S.sf.tab} : null, y: window.scrollY});
+function navTitle(s) {
+  const v = (VIEWS.find(x => x[0] === s.view) || [])[1] || 'tela anterior';
+  if (NAV_FL.includes(s.view) && s.sym) return `${s.sym.replace('.SA', '')} · ${v}`;
+  if (s.view === 'setores' && s.sf?.path?.length) return s.sf.path[s.sf.path.length - 1];
+  return v;
+}
+function navPaint() {
+  const t = document.querySelector('.topbar'); if (!t) return;
+  let b = document.getElementById('nav-back');
+  if (!b) { b = document.createElement('button'); b.id = 'nav-back'; b.type = 'button'; b.className = 'icon-btn nav-back'; b.dataset.act = 'nav-back'; t.insertBefore(b, t.firstChild); }
+  const p = S.nav.stack[S.nav.stack.length - 1];
+  b.disabled = !p; b.innerHTML = ic('left');
+  const lab = p ? `Voltar para ${navTitle(p)}` : 'Nada para voltar ainda';
+  b.title = lab + (p ? ' (Alt+←)' : ''); b.setAttribute('aria-label', lab);
+}
+const _renderV948 = render;
+render = function () {
+  if (S.d && !S.nav.busy) {
+    const k = navKey();
+    if (S.nav.key && k !== S.nav.key && S.nav.cur) { S.nav.stack.push(S.nav.cur); if (S.nav.stack.length > 50) S.nav.stack.shift(); }
+    if (k !== S.nav.key) { S.nav.key = k; S.nav.cur = navSnap(); }
+  }
+  const out = _renderV948.apply(this, arguments);
+  try { navPaint(); } catch (e) {}
+  return out;
+};
+let _navT = null;
+window.addEventListener('scroll', () => { clearTimeout(_navT); _navT = setTimeout(() => { if (S.nav.cur && !S.nav.busy) S.nav.cur.y = window.scrollY; }, 120); }, {passive: true});
+function navBack() {
+  const s = S.nav.stack.pop(); if (!s) { navPaint(); return false; }
+  S.nav.busy = true;
+  try {
+    S.view = s.view;
+    if (s.sym && NAV_FL.includes(s.view)) { if (S.fl.sym !== s.sym && typeof openCompany === 'function') openCompany(s.sym); S.fl.tab = s.tab || S.fl.tab; }
+    if (s.sf && s.view === 'setores') { S.sf.region = s.sf.region; S.sf.path = s.sf.path; S.sf.tab = s.sf.tab; }
+    if (location.hash !== '#' + s.view) history.replaceState(null, '', '#' + s.view);
+    render();
+  } finally { S.nav.busy = false; }
+  S.nav.key = navKey(); S.nav.cur = {...s};
+  requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, s.y || 0)));
+  return true;
+}
+window.wsfBack = () => navBack();
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-act="nav-back"]')) { e.preventDefault(); e.stopPropagation(); navBack(); } }, true);
+document.addEventListener('keydown', e => { if (e.altKey && e.key === 'ArrowLeft' && !/input|textarea|select/i.test(e.target.tagName || '')) { if (S.nav.stack.length) { e.preventDefault(); navBack(); } } });
+</script>
+<style>
+.topbar .nav-back{flex:none;width:38px;height:38px;border-radius:12px;margin-right:-4px}
+.topbar .nav-back:disabled{opacity:.35;cursor:default}
+@media (max-width:760px){.topbar .nav-back{width:34px;height:34px}}
+</style>
