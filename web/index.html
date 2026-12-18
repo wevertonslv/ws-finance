@@ -15263,3 +15263,569 @@ cmpHtml = function (peers, sym) {
 .cty-note{font-size:.72rem;margin:8px 0 0;max-width:110ch}
 @media (max-width:760px){.cty-cards{grid-template-columns:1fr 1fr}.cty-card small{display:none}}
 </style>
+<script>
+/* ================= v9.50: dividendos conferidos, estratégias dos mestres e Biblioteca =================
+   1) Dividendos: aviso automático quando o DY de 12 meses engana (pagamento único, sem histórico, pagamento anual que ainda não saiu,
+      30% retidos nos EUA). Banco: janela de 12 meses sem o dia exato de um ano atrás; anos seguidos de aumento e crescimento de 5 anos
+      (div_up_years, div_cagr5) calculados por gatilho no screener.
+   2) Dossiê › Mestres: a empresa nos critérios de Buffett, Graham, Lynch, Greenblatt, Piotroski (adaptado), dividendos crescentes
+      (regra Chowder), Bazin, Barsi, Fisher (perguntas) e Bogle.
+   3) Onde investir › Estratégias dos mestres: a bolsa inteira (EUA ou Brasil) filtrada pelas regras de cada um.
+   4) Ferramentas › Biblioteca: livros, vídeos, sites e leis por tema, trilhas de estudo, dicionário com os termos da plataforma,
+      estante pessoal (quero ler, lendo, lido) e nota pronta para o Obsidian. Só links conferidos; vídeos por busca no YouTube.
+   5) Balões do dicionário: clicar no termo fixa o balão, com "Aprenda mais" levando para a Biblioteca. */
+
+Object.assign(IP, {
+  book: '<path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>',
+  award: '<circle cx="12" cy="8" r="6"/><path d="M8.2 13.2 7 22l5-3 5 3-1.2-8.8"/>',
+  play: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5v7l6-3.5z"/>'
+});
+VIEWS.push(['mestres', 'Estratégias dos mestres', 'award'], ['biblioteca', 'Biblioteca', 'book']);
+if (HUBS.investir && !HUBS.investir.views.includes('mestres')) HUBS.investir.views.push('mestres');
+{ const g = NAV_TREE.find(x => x[0] === 'Ferramentas'); if (g && !g[1].includes('biblioteca')) g[1].unshift('biblioteca'); }
+SUB_LABEL.mestres = 'Estratégias dos mestres'; SUB_LABEL.biblioteca = 'Biblioteca';
+const _vHomeV950 = vHome;
+vHome = function () { if (S.view === 'biblioteca') return vBiblio(); if (S.view === 'mestres') return vMestres(); return _vHomeV950.apply(this, arguments); };
+
+const f1 = v => fmtN(N(v), Math.abs(N(v)) < 10 ? 1 : 0);
+const mstGo = sym => { openCompany(sym); S.fl.tab = 'mestres'; flSave(); if (location.hash === '#resultado') render(); else location.hash = '#resultado'; window.scrollTo(0, 0); };
+const isFinR = r => !!r && (r.is_fin === true || /financ|banc|segur/i.test((r.sector || '') + ' ' + (r.segment || '')));
+const isUtil = r => /utilidade|utilities|energia el|saneam|água/i.test((r?.sector || '') + ' ' + (r?.segment || ''));
+const isCyc = r => /^energia$/i.test(r?.sector || '') || /refino|materiais|petr[óo]leo|energia$|siderur|minera|metal|qu[íi]mic|automo|aére|aere|airline|constru/i.test((r?.sector || '') + ' ' + (r?.segment || ''));
+const isFund = r => ['fii', 'reit'].includes(r?.kind);
+
+/* ---------- 1) dividendos: o que o DY de 12 meses esconde ---------- */
+function divInfo(r) {
+  if (!r || r.dy == null) return null;
+  const px = N(r.price), dy = N(r.dy), d5 = N(r.d5), dy5 = px > 0 && d5 > 0 ? d5 / px * 100 : null, yrs = r.div_years == null ? null : N(r.div_years);
+  const up = r.div_up_years == null ? null : N(r.div_up_years), g5 = r.div_cagr5 == null ? null : N(r.div_cagr5), us = r.region === 'US' || r.currency === 'USD';
+  const fl = [];
+  if (dy >= 20) fl.push(['warn', `DY de ${f1(dy)}% quase nunca se repete. Costuma ser um pagamento único (venda de um negócio, lucro guardado de anos) ou, em fundos imobiliários, devolução de capital (amortização).${dy5 != null ? ` A média dos últimos 5 anos é ${f1(dy5)}% ao ano.` : ''}`]);
+  else if (dy >= 8 && dy5 != null && dy > dy5 * 1.6 && yrs >= 2) fl.push(['warn', `Os últimos 12 meses (${f1(dy)}%) estão bem acima da média de 5 anos (${f1(dy5)}% ao ano): provavelmente houve um pagamento extraordinário. Para estimar a renda dos próximos anos, use a média.`]);
+  if (dy > 0 && yrs != null && yrs <= 1) fl.push(['warn', 'Pagou em no máximo 1 dos últimos 5 anos. Sem histórico, não dá para contar que o pagamento se repete.']);
+  if (dy === 0 && yrs != null && yrs >= 3) fl.push(['info', `Nada nos últimos 12 meses, mas pagou em ${yrs} dos últimos 5 anos. Se a empresa costuma pagar uma vez por ano, o pagamento deste ano pode ainda não ter saído.${dy5 != null ? ` Média de 5 anos: ${f1(dy5)}% ao ano.` : ''}`]);
+  if (us && dy > 0 && !['etf'].includes(r.kind)) fl.push(['info', `Para quem mora no Brasil, os EUA retêm 30% dos dividendos na fonte: dos ${f1(dy)}% chegam cerca de ${f1(dy * 0.7)}%.`]);
+  if (up >= 5) fl.push(['good', `Aumentou o dividendo em cada um dos últimos ${up} anos${r.div_hist_from ? ` (histórico desde ${r.div_hist_from})` : ''}${g5 != null ? `, ${pctS(g5, 1)} ao ano em 5 anos` : ''}.`]);
+  return {dy, dy5, yrs, up, g5, us, fl};
+}
+function divNoteHtml(r) {
+  const I = divInfo(r); if (!I || !I.fl.length) return '';
+  const icon = {warn: 'alert', info: 'info', good: 'check'};
+  return `<div class="dvq" role="note"><div class="dvq-h">${ic('coins')}<b>Dividendos: o que o número de 12 meses não mostra</b></div><ul>${I.fl.map(([t, s]) => `<li class="dvq-${t}">${ic(icon[t])}<span>${esc(s)}</span></li>`).join('')}</ul></div>`;
+}
+function dzMeRow(sym) {
+  const p = (S.dz?.peers?.[sym]?.peers || []).find(x => x.me || x.symbol === sym) || null, s = typeof scrRow === 'function' ? scrRow(sym) : null;
+  return s || p ? {...(p || {}), ...(s || {})} : null;
+}
+const _heroV950 = heroHtml;
+heroHtml = function () {
+  const h = _heroV950.apply(this, arguments);
+  try { const n = divNoteHtml(dzMeRow(normSym(S.fl.sym))); if (!n) return h; const i = h.lastIndexOf('</div>'); return i < 0 ? h : h.slice(0, i) + n + h.slice(i); } catch (e) { return h; }
+};
+
+/* ---------- 2) os mestres ---------- */
+const MST = [
+  {id: 'buffett', nome: 'Warren Buffett', ideia: 'Negócio excelente, previsível e pouco endividado, comprado a preço justo e mantido por muitos anos.',
+    quem: 'Comandou a Berkshire Hathaway por 60 anos (1965 a 2025). Aluno de Graham, mudou o foco de "ações baratas" para "empresas maravilhosas a preço justo", sob influência de Charlie Munger.',
+    como: 'Procura empresas que rendem muito sobre o capital por muitos anos (o "fosso" que protege da concorrência), com lucro estável, pouca dívida e caixa de verdade. Paga um preço razoável e não tem pressa de vender.',
+    cuidado: 'Os números mostram o resultado do fosso, não o fosso em si. Pergunte: por que um concorrente não consegue tirar esses clientes?', bib: ['s_cartas', 's_cnbc', 'b_hagstrom', 'a_buffett_b3'], pais: 'EUA'},
+  {id: 'graham', nome: 'Benjamin Graham', ideia: 'Margem de segurança: só comprar empresa grande, sólida e barata, com histórico longo de lucro e dividendos.',
+    quem: 'Professor de Buffett na Universidade Columbia e autor de "O Investidor Inteligente" (1949), considerado o pai do value investing.',
+    como: 'No capítulo 14, lista sete testes para o investidor defensivo: empresa grande, finanças sólidas, lucro em todos os últimos 10 anos, dividendos sem interrupção por 20 anos, lucro por ação um terço maior que 10 anos antes, P/L até 15 e P/L × P/VP até 22,5.',
+    cuidado: 'Adaptação: temos 5 anos de dividendos (não 20) e usamos a dívida sobre o EBITDA no lugar da liquidez corrente. Empresas de tecnologia raramente passam no teste de P/VP.', bib: ['b_graham', 'a_aaii_graham'], pais: 'EUA'},
+  {id: 'lynch', nome: 'Peter Lynch', ideia: 'Crescimento a preço razoável: o P/L não deveria passar do crescimento do lucro (PEG até 1).',
+    quem: 'Gerente do fundo Fidelity Magellan de 1977 a 1990, quando o fundo rendeu cerca de 29% ao ano. Autor de "O jeito Peter Lynch de investir".',
+    como: 'Divide as empresas em seis tipos (crescimento lento, robustas, crescimento rápido, cíclicas, recuperação e ativos escondidos) e cobra coisas diferentes de cada um. Para as que crescem, usa o PEG: P/L ÷ crescimento do lucro por ano.',
+    cuidado: 'Crescimento passado não garante o futuro, e o PEG fica sem sentido para quem quase não cresce ou cresce rápido demais para durar.', bib: ['b_lynch', 'a_peg_pt', 'a_peg'], pais: 'EUA'},
+  {id: 'greenblatt', nome: 'Joel Greenblatt', ideia: 'Fórmula Mágica: as empresas que juntam o melhor retorno sobre o capital com o lucro mais alto em relação ao preço.',
+    quem: 'Fundador da Gotham Capital e professor na Universidade Columbia. Autor de "A Fórmula Mágica de Joel Greenblatt para Bater o Mercado de Ações".',
+    como: 'Ordena a bolsa por duas notas, rendimento do lucro (EBIT ÷ valor da firma) e retorno sobre o capital, soma as posições e compra as primeiras 20 a 30, trocando a carteira uma vez por ano. Bancos, seguradoras e empresas de energia elétrica e saneamento ficam de fora.',
+    cuidado: 'Funciona como carteira, não ação por ação, e pode passar anos perdendo para o índice. Na lista da bolsa usamos lucro ÷ preço e ROE (aproximação); no dossiê, EBIT ÷ valor da firma e ROIC estimado.', bib: ['b_greenblatt', 's_magic', 'a_magic_suno'], pais: 'EUA'},
+  {id: 'piotroski', nome: 'Joseph Piotroski', ideia: 'F-Score: nove testes simples do balanço que separam a empresa barata que está melhorando da que está afundando.',
+    quem: 'Professor de contabilidade (hoje em Stanford). Publicou o F-Score em 2000, no Journal of Accounting Research.',
+    como: 'Um ponto para cada teste: lucro positivo, caixa operacional positivo, rentabilidade subindo, caixa maior que o lucro, dívida caindo, liquidez subindo, sem emitir ações, margem subindo e giro dos ativos subindo. 8 ou 9 é forte; 0 a 2, fraco.',
+    cuidado: 'Adaptação: sem a liquidez corrente (8 testes), com ROE no lugar do ROA, margem líquida no lugar da bruta e receita ÷ patrimônio no lugar do giro dos ativos. Foi feito para ações baratas (P/VP baixo).', bib: ['a_piotroski'], pais: 'EUA'},
+  {id: 'divg', nome: 'Dividendos que crescem', ideia: 'Renda que aumenta todo ano: dividendo crescente, regra Chowder (DY + crescimento de 5 anos) e lucro que sustenta o pagamento.',
+    quem: 'Estratégia dos "Aristocratas" do S&P 500 (empresas que aumentam o dividendo há 25 anos ou mais) e da regra criada por um investidor conhecido como Chowder.',
+    como: 'Regra Chowder: DY + crescimento anual do dividendo em 5 anos deve dar 12 ou mais quando o DY passa de 3%, 15 quando é menor e 8 para energia elétrica e saneamento. Junto, payout que caiba no lucro e aumentos seguidos.',
+    cuidado: 'Nosso histórico de dividendos começa em 2017: "aumentou em todos os anos" quer dizer desde então, não 25 anos. No Brasil, o pagamento varia muito com o lucro e a regra serve menos.', bib: ['s_aristo', 'a_chowder'], pais: 'EUA'},
+  {id: 'bazin', nome: 'Décio Bazin', ideia: 'Só ações que paguem pelo menos 6% ao ano em dividendos, de empresas sem dívida alta.',
+    quem: 'Jornalista e investidor brasileiro, autor de "Faça Fortuna com Ações, Antes que Seja Tarde" (1992).',
+    como: 'Preço-teto = dividendo médio por ação ÷ 6%. Acima desse preço, não compra. Evita empresas endividadas e as envolvidas em notícias ruins.',
+    cuidado: 'Os 6% vinham da renda fixa da época. Com a Selic perto de 15%, 6% de dividendo é pouco perto do Tesouro; e DY alto de um ano só engana (usamos a média de 5 anos).', bib: ['b_bazin', 'a_bazin'], pais: 'Brasil'},
+  {id: 'barsi', nome: 'Luiz Barsi', ideia: 'Carteira previdenciária: acumular ações de setores perenes que pagam bons dividendos, compradas baratas, e não vender.',
+    quem: 'O maior investidor pessoa física da B3, conhecido como "rei dos dividendos".',
+    como: 'Prefere setores que a economia não deixa de usar (bancos, energia, saneamento, seguros, telecomunicações, papel e celulose), dividendos constantes, preço-teto de 6% e preço perto ou abaixo do patrimônio.',
+    cuidado: 'Exige paciência de décadas e reinvestir os dividendos. Setores perenes também têm empresas ruins.', bib: ['a_barsi'], pais: 'Brasil'},
+  {id: 'fisher', nome: 'Philip Fisher', ideia: 'Qualidade acima do preço: empresas com produtos que vão crescer por anos, gestão competente e honesta e margens melhores que as dos concorrentes.',
+    quem: 'Autor de "Ações comuns, lucros extraordinários" (1958), pioneiro da análise qualitativa e grande influência sobre Buffett.',
+    como: 'Os 15 pontos do livro são perguntas para pesquisar: mercado para crescer, investimento em pesquisa, margens, relação com funcionários, gestão que fala dos problemas, crescer sem diluir os sócios.',
+    cuidado: 'Quase tudo aqui é pesquisa, não número: relatórios, teleconferências, clientes e concorrentes. A plataforma mostra só o que dá para medir.', bib: ['b_fisher'], pais: 'EUA'},
+  {id: 'bogle', nome: 'John Bogle', ideia: 'Não escolher: comprar o mercado inteiro por um fundo de índice barato e segurar por décadas.',
+    quem: 'Fundador da Vanguard e criador do primeiro fundo de índice aberto ao pequeno investidor.',
+    como: 'Custos baixos, diversificação total e paciência. Para quem investe em dólar: um ETF do S&P 500 ou do mercado global, comprado todo mês, como o seu plano na Revolut.',
+    cuidado: 'Você fica com o resultado médio do mercado, inclusive nas quedas. Para quem mora no Brasil, ETFs da Irlanda (acumulação) costumam pagar menos imposto sobre dividendos que os americanos.', bib: ['b_bogle', 's_rr'], pais: 'EUA'}
+];
+const mstById = id => MST.find(m => m.id === id);
+
+/* testes de cada mestre para UMA empresa: r = linha do screener, m = lensCalc (balanços), A = linhas anuais */
+function mstEval(id, r, m, A, uni) {
+  m = m || {}; const fin = isFinR(r), fund = isFund(r), px = N(r?.price), ccy = r?.currency || 'BRL', br = ccy === 'BRL';
+  const pe = m.pl ?? (N(r?.pe) > 0 ? N(r.pe) : null), pb = m.pvp ?? (N(r?.pb) > 0 ? N(r.pb) : null), roe = m.roe ?? (r?.roe != null ? N(r.roe) : null);
+  const epsg = m.epsg ?? (r?.eps_cagr != null ? N(r.eps_cagr) : null), dy = r?.dy != null ? N(r.dy) : null, d5 = N(r?.d5), dy5 = px > 0 && d5 > 0 ? d5 / px * 100 : (d5 === 0 ? 0 : null);
+  const yrs = r?.div_years == null ? null : N(r.div_years), nde = m.ndE ?? (r?.nd_ebitda != null ? N(r.nd_ebitda) : null);
+  const nipK = m.nip ? m.nip.k : (r?.ni_pos_years != null ? N(r.ni_pos_years) : null), nipN = m.nip ? m.nip.n : (r?.ni_years != null ? N(r.ni_years) : null);
+  const dsh = m.dsh5 ?? (r?.shares_chg != null ? N(r.shares_chg) : null);
+  const T = (l, d, _x, ok, v) => ({l, d, ok: ok == null ? null : !!ok, v: v ?? '—'});
+  const out = {t: [], extra: '', na: ''};
+  if (id === 'buffett') {
+    out.t = [
+      T('ROE alto e constante', 'Média de 5 anos acima de 15%', m.roe5 ?? roe, m.roe5 != null ? m.roe5 >= 15 : roe != null ? roe >= 15 : null, (m.roe5 ?? roe) != null ? f1(m.roe5 ?? roe) + '%' : null),
+      T('Lucro todo ano', 'Lucro em quase todos os anos com balanço', nipN, nipN >= 3 ? nipK >= nipN - (nipN >= 9 ? 1 : 0) : null, nipN ? `${nipK} de ${nipN}` : null),
+      T('Lucro por ação crescendo', 'Maior que há 5 anos', epsg, epsg != null ? epsg > 0 : null, epsg != null ? pctS(epsg, 1) + ' ao ano' : null),
+      T('Margem estável', 'Margem líquida oscilando até 5 pontos', m.mstd, m.mstd != null ? m.mstd <= 5 : null, m.mstd != null ? fmtN(m.mstd, 1) + ' p.p.' : null),
+      !fin && T('Dívida pequena', 'Dívida líquida paga com até 3 anos de lucro', m.ndNi, m.ndNi != null ? m.ndNi <= 3 : nde != null ? nde <= 2 : null, m.ndNi != null ? (m.ndNi === 0 ? 'sem dívida' : fmtN(m.ndNi, 1) + ' anos') : nde != null ? fmtN(nde, 1) + 'x EBITDA' : null),
+      !fin && T('Caixa de verdade', 'Caixa livre positivo em 4 de 5 anos', m.fcfPos, m.fcfPos ? m.fcfPos.k >= Math.min(4, m.fcfPos.n) : null, m.fcfPos ? `${m.fcfPos.k} de ${m.fcfPos.n}` : null),
+      T('Não dilui os sócios', 'Ações no máximo 2% a mais que há 5 anos', dsh, dsh != null ? dsh <= 2 : null, dsh != null ? pctS(dsh, 1) : null),
+      T('Preço razoável', fin ? 'P/L até 12 ou P/VP até 1,5' : 'P/L até 15 ou caixa livre de 6% do valor de mercado', pe, fin ? (pe != null || pb != null ? (pe > 0 && pe <= 12) || (pb > 0 && pb <= 1.5) : null) : (pe != null || m.fcly != null ? (pe > 0 && pe <= 15) || m.fcly >= 6 : null), `P/L ${pe ? fmtN(pe, 1) : '—'}${!fin && m.fcly != null ? ' · caixa livre ' + f1(m.fcly) + '%' : ''}${fin && pb ? ' · P/VP ' + fmtN(pb, 2) : ''}`)
+    ].filter(Boolean);
+  } else if (id === 'graham') {
+    const mc = N(r?.mcap), big = br ? 10e9 : 2e9, eps = N(r?.eps), bv = N(r?.bvps), gn = eps > 0 && bv > 0 ? Math.sqrt(22.5 * eps * bv) : null;
+    out.t = [
+      T('Empresa grande', `Valor de mercado acima de ${br ? 'R$ 10 bi' : 'US$ 2 bi'}`, mc, mc ? mc >= big : null, mc ? bigMoney(mc, ccy) : null),
+      !fin && T('Finanças sólidas', 'Dívida líquida até 2x o EBITDA (no lugar da liquidez corrente)', nde, nde != null ? nde <= 2 : null, nde != null ? (nde < 0 ? 'caixa líquido' : fmtN(nde, 1) + 'x') : null),
+      T('Lucro em todos os anos', 'Nenhum prejuízo nos anos com balanço (Graham pedia 10)', nipN, nipN >= 3 ? nipK === nipN : null, nipN ? `${nipK} de ${nipN}` : null),
+      T('Dividendos sem falhar', 'Pagou em todos os últimos 5 anos (Graham pedia 20)', yrs, yrs != null ? yrs >= 5 : null, yrs != null ? `${yrs} de 5` : null),
+      T('Lucro crescendo', 'Lucro por ação crescendo ao menos 3% ao ano', epsg, epsg != null ? epsg >= 3 : null, epsg != null ? pctS(epsg, 1) + ' ao ano' : null),
+      T('P/L moderado', 'P/L até 15', pe, pe != null ? pe <= 15 : null, pe ? fmtN(pe, 1) : null),
+      T('P/L × P/VP até 22,5', 'O preço não pode somar lucro e patrimônio caros ao mesmo tempo', pe && pb, pe && pb ? pe * pb <= 22.5 : null, pe && pb ? fmtN(pe * pb, 1) : null)
+    ].filter(Boolean);
+    if (gn) { const up = (gn / px - 1) * 100; out.extra = `<p class="mst-x"${glAttr('grahamN', '')}><b>Número de Graham:</b> ${esc(bigMoneyPx(gn, ccy))} (√(22,5 × LPA × VPA)). ${up >= 0 ? `O preço está <b class="pos">${f1(up)}% abaixo</b>: margem de segurança.` : `O preço está <b class="neg">${f1(-up)}% acima</b>: sem margem de segurança pela régua dele.`}</p>`; }
+  } else if (id === 'lynch') {
+    const g = epsg, peg = pe > 0 && g > 0 ? pe / g : null, pegd = pe > 0 && (g ?? 0) + (dy ?? 0) > 0 ? pe / ((g ?? 0) + (dy ?? 0)) : null;
+    const neg = A && A.length >= 3 ? A.slice(-4, -1).some(x => N(x.ni) < 0) && N(A[A.length - 1]?.ni) > 0 : false;
+    const cat = neg ? ['Recuperação', 'Voltou ao lucro depois de prejuízo. Lynch olha se a dívida deixa sobreviver e o que mudou.'] : isCyc(r) ? ['Cíclica', 'O lucro sobe e desce com a economia ou o preço da matéria-prima. Lynch alerta: P/L baixo no pico do ciclo é armadilha.'] : pb > 0 && pb < 0.8 && !fin ? ['Ativo escondido', 'O patrimônio (terrenos, participações, caixa) vale mais que o preço. Lynch procura o que o mercado não está enxergando.'] : g == null ? ['Sem dado', ''] : g >= 20 ? ['Crescimento rápido', 'Cresce 20% ou mais ao ano. Lynch gostava destas, mas pergunta por quanto tempo dá para crescer assim e não aceita pagar qualquer preço.'] : g >= 10 ? ['Robusta', 'Grande e crescendo de 10% a 20% ao ano. Lynch comprava para ganhar 30% a 50% e trocava se ficasse cara.'] : ['Crescimento lento', 'Cresce pouco: o retorno vem principalmente dos dividendos. Lynch exigia dividendo bom e regular.'];
+    out.t = [
+      T('PEG até 1', 'P/L ÷ crescimento anual do lucro', peg, peg != null && g < 50 ? peg <= 1 : null, peg != null ? fmtN(peg, 2) + (g >= 50 ? ' (crescimento alto demais para valer)' : '') : null),
+      T('PEG com dividendos até 1', 'P/L ÷ (crescimento + DY), a versão que Lynch usava para quem paga bem', pegd, pegd != null ? pegd <= 1 : null, pegd != null ? fmtN(pegd, 2) : null),
+      T('Lucro positivo agora', 'Lucro por ação acima de zero', pe, pe != null ? pe > 0 : N(r?.eps) ? N(r.eps) > 0 : null, pe ? 'P/L ' + fmtN(pe, 1) : null),
+      !fin && T('Balanço folgado', 'Dívida líquida menor que 80% do patrimônio (ou caixa líquido)', m.ndEq ?? nde, m.ndEq != null ? m.ndEq <= 0.8 : nde != null ? nde <= 2 : null, m.ndEq != null ? (m.ndEq < 0 ? 'caixa líquido' : fmtN(m.ndEq * 100, 0) + '% do patrimônio') : nde != null ? fmtN(nde, 1) + 'x EBITDA' : null),
+      T('Crescimento sustentável', 'Lucro crescendo entre 5% e 30% ao ano (acima disso raramente dura)', g, g != null ? g >= 5 && g <= 30 : null, g != null ? pctS(g, 1) + ' ao ano' : null)
+    ].filter(Boolean);
+    out.extra = `<p class="mst-x"><b>Tipo pela classificação de Lynch:</b> ${esc(cat[0])}. ${esc(cat[1])}</p>`;
+  } else if (id === 'greenblatt') {
+    if (fin || isUtil(r)) { out.na = 'A Fórmula Mágica deixa de fora bancos, seguradoras e empresas de energia e saneamento, porque o balanço delas não se mede por retorno sobre o capital do mesmo jeito.'; return out; }
+    const ey = m.evebit > 0 ? 100 / m.evebit : pe > 0 ? 100 / pe : null, roc = m.roic ?? roe;
+    out.t = [
+      T('Lucro alto em relação ao preço', m.evebit ? 'EBIT ÷ valor da firma (o "earnings yield" dele)' : 'Lucro ÷ preço', ey, ey != null ? ey >= 8 : null, ey != null ? f1(ey) + '% ao ano' : null),
+      T('Retorno alto sobre o capital', m.roic != null ? 'ROIC estimado (EBIT após impostos ÷ capital investido)' : 'ROE', roc, roc != null ? roc >= 20 : null, roc != null ? f1(roc) + '%' : null)
+    ];
+    if (uni) { const p = mfRankOf(r, uni); if (p) out.extra = `<p class="mst-x"><b>Na bolsa ${r.region === 'US' ? 'americana' : 'brasileira'}:</b> pela versão aproximada (lucro ÷ preço e ROE), fica na posição <b>${p.pos}</b> de ${p.n} empresas${p.pos <= 30 ? ' — <b class="pos">entraria na carteira da fórmula</b> (as 30 primeiras)' : p.pos <= p.n * 0.2 ? ' — entre as 20% melhores, mas fora das 30 primeiras' : ''}.</p>`; }
+  } else if (id === 'piotroski') {
+    const L = (A || []).filter(x => x.rev != null || x.ni != null), a = L[L.length - 1], b = L[L.length - 2];
+    if (!a || !b) { out.na = 'Precisa de dois balanços anuais seguidos, que ainda não temos para esta empresa.'; return out; }
+    const roeA = a.eq > 0 ? a.ni / a.eq * 100 : null, roeB = b.eq > 0 ? b.ni / b.eq * 100 : null, levA = a.eq > 0 && a.nd != null ? a.nd / a.eq : null, levB = b.eq > 0 && b.nd != null ? b.nd / b.eq : null;
+    const mgA = a.rev > 0 ? a.ni / a.rev * 100 : null, mgB = b.rev > 0 ? b.ni / b.rev * 100 : null, tA = a.eq > 0 && a.rev ? a.rev / a.eq : null, tB = b.eq > 0 && b.rev ? b.rev / b.eq : null;
+    const y = x => x?.pe ? String(x.pe).slice(0, 4) : '';
+    out.t = [
+      T('Lucro positivo', `Lucro líquido de ${y(a)} acima de zero`, a.ni, a.ni != null ? a.ni > 0 : null, a.ni != null ? bigMoney(a.ni, ccy) : null),
+      !fin && T('Caixa operacional positivo', 'O lucro virou dinheiro', a.ocf, a.ocf != null ? a.ocf > 0 : null, a.ocf != null ? bigMoney(a.ocf, ccy) : null),
+      T('Rentabilidade subindo', `ROE de ${y(a)} maior que o de ${y(b)}`, roeA, roeA != null && roeB != null ? roeA > roeB : null, roeA != null && roeB != null ? `${f1(roeB)}% → ${f1(roeA)}%` : null),
+      !fin && T('Caixa maior que o lucro', 'Caixa operacional acima do lucro (lucro de qualidade)', a.ocf, a.ocf != null && a.ni != null ? a.ocf > a.ni : null, a.ocf != null && a.ni ? `${fmtN(a.ocf / a.ni, 1)}x o lucro` : null),
+      !fin && T('Dívida caindo', 'Dívida líquida ÷ patrimônio menor que no ano anterior', levA, levA != null && levB != null ? levA < levB || (levA <= 0 && levB <= 0) : null, levA != null && levB != null ? `${fmtN(levB, 2)} → ${fmtN(levA, 2)}` : null),
+      T('Sem emitir ações', 'Número de ações igual ou menor', a.sh, a.sh && b.sh ? a.sh <= b.sh * 1.005 : null, a.sh && b.sh ? pctS((a.sh / b.sh - 1) * 100, 1) : null),
+      T('Margem subindo', 'Margem líquida maior que no ano anterior', mgA, mgA != null && mgB != null ? mgA > mgB : null, mgA != null && mgB != null ? `${f1(mgB)}% → ${f1(mgA)}%` : null),
+      T('Giro subindo', 'Receita ÷ patrimônio maior (no lugar do giro dos ativos)', tA, tA != null && tB != null ? tA > tB : null, tA != null && tB != null ? `${fmtN(tB, 2)} → ${fmtN(tA, 2)}` : null)
+    ].filter(Boolean);
+    const ok = out.t.filter(x => x.ok).length, n = out.t.filter(x => x.ok != null).length;
+    out.extra = `<p class="mst-x"${glAttr('fscore', '')}><b>F-Score adaptado: ${ok} de ${n}</b> (balanço de ${y(a)} contra ${y(b)}). ${n >= 6 ? (ok >= n - 1 ? 'Empresa melhorando em quase tudo.' : ok <= 2 ? 'Piorando em quase tudo: cuidado com a "ação barata".' : 'Sinais misturados.') : ''}</p>`;
+  } else if (id === 'divg') {
+    const g5 = r?.div_cagr5 != null ? N(r.div_cagr5) : null, up = r?.div_up_years != null ? N(r.div_up_years) : null, ch = dy != null && g5 != null ? dy + g5 : null, need = isUtil(r) ? 8 : dy >= 3 ? 12 : 15;
+    const pay = r?.payout != null ? N(r.payout) : m.payout;
+    out.t = [
+      T('Aumentos seguidos', 'Dividendo do ano maior que o do ano anterior, há 5 anos ou mais', up, up != null ? up >= 5 : null, up != null ? `${up} ${up === 1 ? 'ano' : 'anos'}${r.div_hist_from ? ' (desde ' + r.div_hist_from + ')' : ''}` : null),
+      T('Regra Chowder', `DY + crescimento do dividendo em 5 anos ≥ ${need}`, ch, ch != null ? ch >= need : null, ch != null ? `${f1(dy)} + ${f1(g5)} = ${f1(ch)}` : null),
+      !fund && T('Payout que cabe no lucro', 'Distribui até 75% do lucro', pay, pay != null ? pay > 0 && pay <= 75 : null, pay != null ? f1(pay) + '%' : null),
+      T('Paga todo ano', 'Proventos em todos os últimos 5 anos', yrs, yrs != null ? yrs >= 5 : null, yrs != null ? `${yrs} de 5` : null)
+    ].filter(Boolean);
+    if (br) out.extra = '<p class="mst-x faint">No Brasil o dividendo acompanha o lucro do ano (e a lei obriga distribuir pelo menos 25%), então aumentos seguidos são raros mesmo em boas pagadoras. Bazin e Barsi servem melhor aqui.</p>';
+  } else if (id === 'bazin' || id === 'barsi') {
+    const teto = d5 > 0 ? d5 / 0.06 : null, perene = /banc|energia el|el[ée]tric|saneam|água|telecom|segur|papel|celulose|utilit|bank|insur/i.test((r?.sector || '') + ' ' + (r?.segment || '') + ' ' + (r?.subsector || ''));
+    out.t = [
+      id === 'barsi' && T('Setor perene', 'Bancos, energia, saneamento, seguros, telecom, papel e celulose', perene, perene, perene ? esc(r.segment || r.sector || 'sim') : esc(r?.segment || r?.sector || 'não')),
+      T('Rende 6% ou mais', 'Dividendo médio de 5 anos ÷ preço (não o de 12 meses)', dy5, dy5 != null ? dy5 >= 6 : null, dy5 != null ? f1(dy5) + '% ao ano' : null),
+      T('Paga com constância', 'Proventos em todos os últimos 5 anos', yrs, yrs != null ? yrs >= 5 : null, yrs != null ? `${yrs} de 5` : null),
+      id === 'bazin' && !fin && T('Dívida sob controle', 'Dívida líquida menor que o patrimônio', m.ndEq ?? nde, m.ndEq != null ? m.ndEq < 1 : nde != null ? nde <= 3 : null, m.ndEq != null ? (m.ndEq < 0 ? 'caixa líquido' : fmtN(m.ndEq * 100, 0) + '% do patrimônio') : nde != null ? fmtN(nde, 1) + 'x EBITDA' : null),
+      id === 'barsi' && T('Preço perto do patrimônio', 'P/VP até 1', pb, pb != null ? pb <= 1 : null, pb ? fmtN(pb, 2) : null)
+    ].filter(Boolean);
+    if (teto) { const up = (teto / px - 1) * 100; out.extra = `<p class="mst-x"${glAttr('teto', '')}><b>Preço-teto (6%):</b> ${esc(bigMoneyPx(teto, ccy))} com o dividendo médio de ${esc(bigMoneyPx(d5, ccy))} por ano. ${up >= 0 ? `O preço atual está <b class="pos">${f1(up)}% abaixo do teto</b>.` : `O preço atual está <b class="neg">${f1(-up)}% acima do teto</b>.`}</p>`; }
+    if (!br) out.extra += '<p class="mst-x faint">Método pensado para o Brasil. Nos EUA, poucas empresas boas pagam 6%, e quem mora aqui perde 30% dos dividendos americanos na fonte.</p>';
+  } else if (id === 'fisher') {
+    const segM = uni ? segMedian(r, uni, 'margin') : null, mg = r?.margin != null ? N(r.margin) : m.mrg, rg = r?.rev_cagr != null ? N(r.rev_cagr) : m.revg;
+    out.t = [
+      T('Vendas crescendo por anos', 'Receita crescendo 10% ao ano ou mais em 5 anos', rg, rg != null ? rg >= 10 : null, rg != null ? pctS(rg, 1) + ' ao ano' : null),
+      T('Margem melhor que os concorrentes', 'Margem líquida acima da mediana do segmento', mg, mg != null && segM != null ? mg > segM : null, mg != null ? `${f1(mg)}%${segM != null ? ' (segmento ' + f1(segM) + '%)' : ''}` : null),
+      T('Cresce sem diluir os sócios', 'Ações no máximo 2% a mais que há 5 anos', dsh, dsh != null ? dsh <= 2 : null, dsh != null ? pctS(dsh, 1) : null)
+    ];
+    out.extra = `<div class="mst-q"><b>Para pesquisar (os pontos que número não mostra):</b><ul><li>Os produtos têm mercado para continuar vendendo mais por vários anos?</li><li>A empresa investe em pesquisa e lança coisas novas que dão resultado?</li><li>A gestão fala abertamente dos problemas nas teleconferências, ou só das boas notícias?</li><li>Os funcionários e os clientes falam bem dela? Ela tem algo que os concorrentes não conseguem copiar?</li></ul><p class="faint" style="margin:4px 0 0">A aba "Projetos e estratégia" e os relatórios do dossiê ajudam a responder.</p></div>`;
+  }
+  return out;
+}
+function segMedian(r, uni, k) {
+  const v = uni.filter(x => x.segment && x.segment === r.segment && x.region === r.region && x[k] != null).map(x => N(x[k])).sort((a, b) => a - b);
+  return v.length >= 3 ? v[Math.floor(v.length / 2)] : null;
+}
+function mfUniverse(rows, reg) {
+  const min = reg === 'BR' ? 1e9 : 1e9;
+  return rows.filter(x => x.region === reg && x.kind === 'acao' && !isFinR(x) && !isUtil(x) && N(x.pe) >= 3 && N(x.pb) > 0 && x.roe != null && N(x.roe) > 0 && N(x.roe) <= 150 && N(x.mcap) >= min && (typeof liqTier !== 'function' || (liqTier(x)?.t ?? 1) >= 1));
+}
+const _mfCache = {};
+function mfRanked(rows, reg) {
+  const key = reg + ':' + rows.length; if (_mfCache[key]) return _mfCache[key];
+  const U = mfUniverse(rows, reg), byEy = U.slice().sort((a, b) => N(a.pe) - N(b.pe)), byRoe = U.slice().sort((a, b) => Math.min(N(b.roe), 100) - Math.min(N(a.roe), 100));
+  const pe = new Map(byEy.map((x, i) => [x.symbol, i])), ro = new Map(byRoe.map((x, i) => [x.symbol, i]));
+  return (_mfCache[key] = U.map(x => ({r: x, s: pe.get(x.symbol) + ro.get(x.symbol)})).sort((a, b) => a.s - b.s));
+}
+function mfRankOf(r, rows) { const L = mfRanked(rows, r.region), i = L.findIndex(x => x.r.symbol === r.symbol); return i < 0 ? null : {pos: i + 1, n: L.length}; }
+
+/* aba do dossiê */
+S.mst = S.mst || {open: {}};
+function mstTab() {
+  const sym = normSym(S.fl.sym);
+  if (!S.scr && typeof loadScreener === 'function') { loadScreener().then(() => mstPaint()); }
+  if (typeof lensLoad === 'function' && !S.lens?.[sym]) lensLoad([sym]).then(() => mstPaint()).catch(() => mstPaint());
+  return mstPanel(sym);
+}
+function mstPaint() { const p = document.getElementById('mst-panel'); if (!p || S.view !== 'resultado' || S.fl.tab !== 'mestres') return; const t = document.createElement('div'); t.innerHTML = mstPanel(normSym(S.fl.sym)); p.replaceWith(t.firstElementChild); }
+function mstPanel(sym) {
+  const r = dzMeRow(sym), wrap = b => `<section class="panel mst-panel" id="mst-panel">${b}</section>`;
+  if (!r) return wrap(`<div class="skel" style="height:280px"></div><p class="faint">Carregando os indicadores de ${esc(sym.replace('.SA', ''))}…</p>`);
+  const L = S.lens?.[sym], m = L?.ok ? (lensCalc(sym, r) || {}) : {}, A = L?.ok ? (ftBuild(sym, 'A')?.rows || []) : [], uni = S.scr?.rows || null;
+  const fundo = isFund(r);
+  const ids = fundo ? ['divg', 'bazin', 'barsi', 'bogle'] : ['buffett', 'graham', 'lynch', 'greenblatt', 'piotroski', 'divg', 'bazin', 'barsi', 'fisher', 'bogle'];
+  const res = ids.map(id => ({M: mstById(id), E: id === 'bogle' ? null : mstEval(id, r, m, A, uni)}));
+  const score = E => { if (!E || E.na) return null; const k = E.t.filter(x => x.ok != null); return k.length ? {ok: k.filter(x => x.ok).length, n: k.length} : null; };
+  const verdict = (s, E) => E?.na ? ['na', 'não se aplica'] : !s ? ['na', 'sem dados'] : s.ok / s.n >= 0.8 ? ['ok', 'gostaria'] : s.ok / s.n >= 0.5 ? ['mid', 'em parte'] : ['no', 'não compraria'];
+  const chips = res.filter(x => x.E).map(({M, E}) => { const s = score(E), v = verdict(s, E); return `<a class="mst-chip mst-${v[0]}" href="#mst-${M.id}"><b>${esc(M.nome)}</b><span>${s ? `${s.ok}/${s.n}` : '—'} · ${v[1]}</span></a>`; }).join('');
+  const fans = res.filter(x => { const s = score(x.E); return s && s.ok / s.n >= 0.8; }).map(x => x.M.nome);
+  const card = ({M, E}) => {
+    if (M.id === 'bogle') return `<article class="mst-card mst-bogle" id="mst-bogle"><header><h4>${esc(M.nome)}: e se eu não quiser escolher?</h4></header><p>${esc(M.ideia)} ${esc(M.como)}</p><p class="faint">${esc(M.cuidado)}</p><div class="mst-acts"><a class="btn sm" href="#etfs">${ic('scale')}Comparar ETFs</a><a class="btn sm" href="#dolar">${ic('globe')}Investir em dólar</a>${bibLinks(M.bib)}</div></article>`;
+    const s = score(E), v = verdict(s, E), open = S.mst.open[M.id] ?? (v[0] !== 'na' || !!E.na);
+    const rows = E.na ? `<p class="faint">${esc(E.na)}</p>` : `<table class="mst-t"><tbody>${E.t.map(x => `<tr><td><b>${esc(x.l)}</b><div class="faint">${esc(x.d)}</div></td><td class="num">${x.v}</td><td class="mst-ck">${x.ok == null ? '<span class="faint" title="Sem dado">—</span>' : x.ok ? '<span class="lens-ck ok" aria-label="passa">✓</span>' : '<span class="lens-ck no" aria-label="não passa">✗</span>'}</td></tr>`).join('')}</tbody></table>`;
+    return `<article class="mst-card mst-${v[0]}" id="mst-${M.id}"><header><button type="button" class="mst-tg" data-mst-tg="${M.id}" aria-expanded="${open}"><span class="mst-badge">${s ? `${s.ok}/${s.n}` : '—'}</span><span class="mst-hn"><b>${esc(M.nome)}</b><span>${esc(M.ideia)}</span></span><span class="mst-v">${esc(v[1])}</span></button></header>
+      ${open ? `<div class="mst-b">${rows}${E.extra || ''}<details class="mst-who"><summary>Quem é, como pensa e onde a régua falha</summary><p><b>Quem é:</b> ${esc(M.quem)}</p><p><b>Como escolhe:</b> ${esc(M.como)}</p><p><b>Cuidado:</b> ${esc(M.cuidado)}</p></details><div class="mst-acts"><button class="btn sm" data-mst-screen="${M.id}">${ic('radar')}Ver quem passa nesta régua</button>${bibLinks(M.bib)}</div></div>` : ''}</article>`;
+  };
+  if (L?.loading) setTimeout(mstPaint, 900);
+  const loading = !L?.ok ? `<p class="faint mst-load">${L?.loading ? 'Lendo os balanços anuais para os testes de 10 anos, caixa e Piotroski…' : L && !L.ok ? 'Balanços anuais indisponíveis: os testes usam os indicadores resumidos.' : ''}</p>` : '';
+  return wrap(`<div class="panel-h" style="flex-wrap:wrap;gap:8px"><div style="margin-right:auto;max-width:760px"><h3 style="margin:0">O que os grandes investidores diriam de ${esc(shortName(r.name || sym.replace('.SA', '')))}</h3>
+      <p class="faint" style="margin:4px 0 0;font-size:.84rem">Cada cartão aplica as regras publicadas de um investidor ou método a esta empresa, com os números da plataforma. Passar em uma régua não é recomendação: mostra com que tipo de investidor a empresa combina e onde ela falha.</p></div></div>
+    <div class="mst-chips">${chips}</div>
+    ${fans.length ? `<p class="mst-sum"><b>Combina com:</b> ${esc(fans.join(', '))}.</p>` : `<p class="mst-sum faint">Nenhuma régua aprovou a empresa por inteiro${res.some(x => score(x.E)) ? '' : ' (ainda carregando os dados)'}.</p>`}
+    ${loading}
+    <div class="mst-cards">${res.map(card).join('')}</div>
+    <p class="faint mst-foot">Indicadores da base de fundamentos (Yahoo Finance, CVM e SEC) e balanços anuais; dividendos com histórico desde 2017. Adaptações de cada método estão em "Quem é, como pensa e onde a régua falha". Não é recomendação de investimento.</p>`);
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-mst-tg],[data-mst-screen],.mst-chip');
+  if (!t) return;
+  if (t.dataset.mstTg) { const id = t.dataset.mstTg, cur = t.getAttribute('aria-expanded') === 'true'; S.mst.open[id] = !cur; mstPaint(); return; }
+  if (t.dataset.mstScreen) { S.mst.sel = t.dataset.mstScreen; const r = dzMeRow(normSym(S.fl.sym)); if (r?.region) S.mst.reg = S.region = r.region === 'BR' ? 'BR' : 'US'; location.hash = '#mestres'; return; }
+  if (t.classList.contains('mst-chip')) { e.preventDefault(); const el = document.querySelector(t.getAttribute('href')); if (el) { const id = el.id.replace('mst-', ''); if (!S.mst.open[id]) { S.mst.open[id] = true; mstPaint(); } document.getElementById(el.id)?.scrollIntoView({behavior: 'smooth', block: 'start'}); } }
+});
+const _vFlowV950 = vFlow;
+vFlow = function () {
+  const h = _vFlowV950.apply(this, arguments), k = '<button type="button" role="tab" data-fl-tab="relatorios"';
+  return h.includes(k) ? h.replace(k, `<button type="button" role="tab" data-fl-tab="mestres" aria-pressed="${S.fl.tab === 'mestres'}">Mestres</button>` + k) : h;
+};
+const _tabAnaliseV950 = tabAnalise;
+tabAnalise = function () { return S.fl.tab === 'mestres' ? mstTab() : _tabAnaliseV950.apply(this, arguments); };
+
+/* ---------- 3) a bolsa inteira por régua ---------- */
+S.mst.sel = S.mst.sel || 'buffett'; S.mst.reg = S.mst.reg || 'US';
+const MSC = {
+  buffett: {ok: r => N(r.roe) >= 15 && (isFinR(r) || N(r.margin) >= 10) && N(r.ni_years) >= 3 && N(r.ni_pos_years) >= N(r.ni_years) && N(r.eps_cagr) > 0 && (isFinR(r) || r.nd_ebitda == null || N(r.nd_ebitda) <= 2.5) && (r.shares_chg == null || N(r.shares_chg) <= 2) && N(r.pe) > 0 && N(r.pe) <= 25,
+    rank: r => -Math.min(N(r.roe), 40) + N(r.pe) * 0.6, cols: [['roe', 'ROE', v => f1(v) + '%'], ['margin', 'Margem', v => f1(v) + '%'], ['eps_cagr', 'Lucro ao ano', v => pctS(N(v), 1)], ['nd_ebitda', 'Dív./EBITDA', v => fmtN(N(v), 1) + 'x'], ['pe', 'P/L', v => fmtN(N(v), 1)]],
+    regra: 'ROE de 15% ou mais, margem de 10% ou mais (exceto financeiras), lucro em todos os anos, lucro por ação crescendo, dívida até 2,5x o EBITDA, sem diluir os sócios e P/L até 25. Ordenado por ROE alto (contado até 40%, porque ROE acima disso costuma vir de patrimônio encolhido por recompras) e P/L baixo.'},
+  graham: {ok: r => N(r.mcap) >= (r.region === 'BR' ? 10e9 : 2e9) && (isFinR(r) || r.nd_ebitda == null || N(r.nd_ebitda) <= 2) && N(r.ni_years) >= 3 && N(r.ni_pos_years) >= N(r.ni_years) && N(r.div_years) >= 5 && N(r.eps_cagr) >= 3 && N(r.pe) > 0 && N(r.pe) <= 15 && N(r.pb) > 0 && N(r.pe) * N(r.pb) <= 22.5,
+    rank: r => { const g = grN(r); return g ? -(g / N(r.price)) : 0; }, cols: [['pe', 'P/L', v => fmtN(N(v), 1)], ['pb', 'P/VP', v => fmtN(N(v), 2)], ['_pxb', 'P/L × P/VP', (v, r) => fmtN(N(r.pe) * N(r.pb), 1)], ['eps_cagr', 'Lucro ao ano', v => pctS(N(v), 1)], ['_gn', 'Margem de segurança', (v, r) => { const g = grN(r); return g ? pctS((g / N(r.price) - 1) * 100, 0) : '—'; }]],
+    regra: 'Grande (acima de US$ 2 bi ou R$ 10 bi), dívida até 2x o EBITDA (exceto financeiras), lucro em todos os anos, dividendos nos últimos 5 anos, lucro crescendo 3% ao ano ou mais, P/L até 15 e P/L × P/VP até 22,5. Ordenado pela margem de segurança contra o Número de Graham.'},
+  lynch: {ok: r => !isCyc(r) && N(r.pe) > 0 && N(r.eps_cagr) >= 10 && N(r.eps_cagr) <= 30 && N(r.pe) / N(r.eps_cagr) <= 1 && (isFinR(r) || r.nd_ebitda == null || N(r.nd_ebitda) <= 2.5),
+    rank: r => N(r.pe) / N(r.eps_cagr), cols: [['_peg', 'PEG', (v, r) => fmtN(N(r.pe) / N(r.eps_cagr), 2)], ['pe', 'P/L', v => fmtN(N(v), 1)], ['eps_cagr', 'Lucro ao ano', v => pctS(N(v), 1)], ['dy', 'DY', v => f1(v) + '%'], ['nd_ebitda', 'Dív./EBITDA', v => fmtN(N(v), 1) + 'x']],
+    regra: 'Lucro crescendo de 10% a 30% ao ano, PEG (P/L ÷ crescimento) até 1 e dívida até 2,5x o EBITDA. Cíclicas (petróleo, mineração, siderurgia, químicas) ficam de fora porque Lynch avisa que o P/L delas engana no pico do ciclo. Ordenado pelo menor PEG.'},
+  greenblatt: {list: (rows, reg) => mfRanked(rows, reg).slice(0, 30).map(x => x.r), cols: [['_ey', 'Lucro ÷ preço', (v, r) => f1(100 / N(r.pe)) + '%'], ['roe', 'ROE', v => f1(v) + '%'], ['pe', 'P/L', v => fmtN(N(v), 1)], ['mcap', 'Valor de mercado', (v, r) => bigMoney(N(v), r.currency)]],
+    regra: 'Sem bancos, seguradoras e empresas de energia elétrica e saneamento; valor de mercado acima de 1 bilhão, negociação diária razoável e P/L de pelo menos 3 (abaixo disso quase sempre é lucro de um evento único). Ordena por lucro ÷ preço e por ROE, soma as duas posições e mostra as 30 primeiras (aproximação da fórmula original, que usa EBIT ÷ valor da firma e retorno sobre o capital).'},
+  divg: {ok: r => { const up = N(r.div_up_years), g = r.div_cagr5 == null ? null : N(r.div_cagr5), dy = N(r.dy), need = isUtil(r) ? 8 : dy >= 3 ? 12 : 15; return up >= 5 && g != null && dy + g >= need && (isFund(r) || r.payout == null || (N(r.payout) > 0 && N(r.payout) <= 75)); },
+    kinds: ['acao', 'reit'], rank: r => -(N(r.dy) + Math.min(N(r.div_cagr5), 20)) - N(r.div_up_years) * 0.3, cols: [['dy', 'DY', v => f1(v) + '%'], ['div_cagr5', 'Dividendo cresce', v => pctS(N(v), 1) + ' a.a.'], ['_ch', 'Chowder', (v, r) => f1(N(r.dy) + N(r.div_cagr5))], ['div_up_years', 'Anos subindo', v => String(v)], ['payout', 'Payout', v => f1(v) + '%']],
+    regra: 'Dividendo maior a cada ano há pelo menos 5 anos, regra Chowder (DY + crescimento de 5 anos ≥ 12, ou 15 se o DY é menor que 3%, ou 8 para energia elétrica e saneamento) e payout até 75% (REITs ficam livres desse teste). Ordenado pelo número Chowder (crescimento contado até 20% ao ano, para não premiar quem pagava quase nada) e pelos anos de aumento.'},
+  bazin: {ok: r => { const dy5 = N(r.d5) / N(r.price) * 100; return dy5 >= 6 && N(r.dy) > 0 && N(r.div_years) >= 5 && (isFinR(r) || r.nd_ebitda == null || N(r.nd_ebitda) <= 3); },
+    rank: r => { const v = N(r.d5) / N(r.price) * 100; return -Math.min(v, 12) + (v > 15 ? 8 : 0) + N(r.nd_ebitda) * 0.3; }, cols: [['_dy5', 'DY médio 5 anos', (v, r) => dy5Cell(r)], ['dy', 'DY 12 meses', v => f1(v) + '%'], ['_teto', 'Preço-teto', (v, r) => bigMoneyPx(N(r.d5) / 0.06, r.currency)], ['_up', 'Até o teto', (v, r) => pctS((N(r.d5) / 0.06 / N(r.price) - 1) * 100, 0)], ['nd_ebitda', 'Dív./EBITDA', v => fmtN(N(v), 1) + 'x']],
+    regra: 'Dividendo médio de 5 anos de 6% ou mais sobre o preço, proventos em todos os últimos 5 anos e dívida até 3x o EBITDA (exceto financeiras). Precisa ter pago algo nos últimos 12 meses. Ordenado pelo dividendo médio (contado até 12%) e pela dívida; as marcadas com ⚠ (média acima de 15%, quase sempre puxada por um pagamento único) vão para o fim.'},
+  barsi: {ok: r => { const dy5 = N(r.d5) / N(r.price) * 100; return /banc|energia el|el[ée]tric|saneam|água|telecom|segur|papel|celulose|utilit|bank|insur/i.test((r.sector || '') + ' ' + (r.segment || '') + ' ' + (r.subsector || '')) && dy5 >= 6 && N(r.dy) > 0 && N(r.div_years) >= 5; },
+    rank: r => N(r.pb) - Math.min(N(r.d5) / N(r.price) * 100, 12) / 10, cols: [['segment', 'Segmento', v => esc(v || '—')], ['_dy5', 'DY médio 5 anos', (v, r) => dy5Cell(r)], ['pb', 'P/VP', v => fmtN(N(v), 2)], ['_teto', 'Preço-teto', (v, r) => bigMoneyPx(N(r.d5) / 0.06, r.currency)]],
+    regra: 'Setores perenes (bancos, energia, saneamento, seguros, telecom, papel e celulose), dividendo médio de 5 anos de 6% ou mais e proventos em todos os últimos 5 anos. Ordenado por P/VP baixo e dividendo alto.'}
+};
+const dy5Cell = r => { const v = N(r.d5) / N(r.price) * 100; return f1(v) + '%' + (v > 15 ? ' <span title="Média puxada por um pagamento único provável" aria-label="atenção">⚠</span>' : ''); };
+const grN = r => N(r.eps) > 0 && N(r.bvps) > 0 ? Math.sqrt(22.5 * N(r.eps) * N(r.bvps)) : null;
+function mscList(id, reg) {
+  const rows = (S.scr?.rows || []).filter(r => N(r.price) > 0), D = MSC[id]; if (!D) return [];
+  if (D.list) return D.list(rows, reg);
+  const ks = D.kinds || ['acao'];
+  return rows.filter(r => r.region === reg && ks.includes(r.kind) && (typeof liqTier !== 'function' || (liqTier(r)?.t ?? 1) >= 1)).filter(r => { try { return D.ok(r); } catch (e) { return false; } }).sort((a, b) => D.rank(a) - D.rank(b)).slice(0, 40);
+}
+function vMestres() {
+  if (!S.scr) { if (typeof loadScreener === 'function') loadScreener().then(() => { if (S.view === 'mestres') render(); }); return `<div class="panel"><div class="skel" style="height:420px"></div><p class="faint">Carregando a bolsa inteira…</p></div>`; }
+  S.mst.reg = ['BR', 'US'].includes(S.region) ? S.region : 'US';
+  const id = MSC[S.mst.sel] ? S.mst.sel : 'buffett', M = mstById(id), D = MSC[id], reg = S.mst.reg, L = mscList(id, reg);
+  const tabs = MST.filter(x => MSC[x.id]).map(x => `<button type="button" class="mst-pick ${x.id === id ? 'on' : ''}" data-msc="${x.id}" aria-pressed="${x.id === id}"><b>${esc(x.nome)}</b><span>${esc(x.ideia.split(':')[0].split('.')[0])}</span></button>`).join('');
+  const regB = `<div class="seg" role="group" aria-label="Bolsa"><button type="button" data-msc-reg="US" aria-pressed="${reg === 'US'}">EUA</button><button type="button" data-msc-reg="BR" aria-pressed="${reg === 'BR'}">Brasil</button></div>`;
+  const ccy = reg === 'BR' ? 'BRL' : 'USD';
+  const tbl = L.length ? `<div class="tbl-wrap"><table class="tbl mst-scr"><thead><tr><th>#</th><th>Empresa</th><th class="r">Preço</th>${D.cols.map(c => `<th class="r">${esc(c[1])}</th>`).join('')}</tr></thead><tbody>${L.map((r, i) => `<tr data-msc-go="${esc(r.symbol)}" tabindex="0" title="Abrir ${esc(r.symbol.replace('.SA', ''))} na aba Mestres do dossiê"><td class="faint num">${i + 1}</td><td><b>${esc(r.symbol.replace('.SA', ''))}</b> <span class="faint">${esc(shortName(r.name || ''))}</span><div class="faint" style="font-size:.72rem">${esc(r.segment || r.sector || '')}</div></td><td class="r num">${esc(bigMoneyPx(r.price, r.currency || ccy))}</td>${D.cols.map(c => { const v = c[0].startsWith('_') ? null : r[c[0]]; return `<td class="r num">${c[0].startsWith('_') || v != null ? c[2](v, r) : '—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`
+    : `<div class="banner">${ic('info', 18)}<span>Nenhuma empresa ${reg === 'BR' ? 'brasileira' : 'americana'} passa em todas as regras de ${esc(M.nome)} hoje. ${['bazin', 'barsi'].includes(id) && reg === 'US' ? 'Este método foi pensado para o Brasil.' : 'Réguas rígidas são assim: em alguns momentos, quase nada passa.'}</span></div>`;
+  return `<div class="panel mst-view"><div class="panel-h" style="flex-wrap:wrap;gap:10px;align-items:flex-start"><div style="margin-right:auto;max-width:780px"><h3 style="margin:0">Estratégias dos grandes investidores</h3>
+      <p class="faint" style="margin:4px 0 0">Escolha um investidor e veja quais empresas passam hoje nas regras que ele publicou, adaptadas aos dados da plataforma. Clique numa empresa para ver o cartão completo de cada mestre no dossiê. A bolsa segue a escolha Brasil ou EUA no topo.</p></div>${regB}</div>
+    <div class="mst-picks">${tabs}</div>
+    <div class="mst-intro"><div><h4>${esc(M.nome)}</h4><p>${esc(M.ideia)}</p><p class="faint"><b>Quem é:</b> ${esc(M.quem)}</p><p class="faint"><b>A régua aqui:</b> ${esc(D.regra)}</p><p class="faint"><b>Cuidado:</b> ${esc(M.cuidado)}</p></div><div class="mst-acts" style="align-content:flex-start">${bibLinks(M.bib)}<a class="btn sm" href="#biblioteca" data-bib-topic="${esc(id)}">${ic('book')}Tudo sobre ${esc(M.nome.split(' ').pop())} na Biblioteca</a></div></div>
+    <p class="mst-cnt"><b>${L.length}</b> ${L.length === 1 ? 'empresa passa' : 'empresas passam'}${L.length >= 40 ? ' (mostrando as 40 primeiras)' : ''} · ${reg === 'BR' ? 'B3' : 'bolsas americanas'}, só as com negociação diária razoável.</p>
+    ${tbl}
+    <article class="mst-card mst-bogle" style="margin-top:16px"><header><h4>John Bogle: e se eu não quiser escolher?</h4></header><p>${esc(mstById('bogle').como)}</p><p class="faint">${esc(mstById('bogle').cuidado)}</p><div class="mst-acts"><a class="btn sm" href="#etfs">${ic('scale')}Comparar ETFs</a>${bibLinks(mstById('bogle').bib)}</div></article>
+    <p class="faint mst-foot">Dados da base de fundamentos atualizada todo dia. Lista de estudo, não recomendação: confira os balanços, o setor e o preço antes de qualquer decisão.</p></div>`;
+}
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-msc],[data-msc-reg],[data-msc-go]');
+  if (!t || S.view !== 'mestres') return;
+  if (t.dataset.msc) { S.mst.sel = t.dataset.msc; render(); return; }
+  if (t.dataset.mscReg) { S.mst.reg = S.region = t.dataset.mscReg; render(); return; }
+  if (t.dataset.mscGo) mstGo(t.dataset.mscGo);
+});
+document.addEventListener('keydown', e => { if (e.key !== 'Enter') return; const t = e.target.closest && e.target.closest('[data-msc-go]'); if (t && S.view === 'mestres') mstGo(t.dataset.mscGo); });
+
+/* ---------- 4) Biblioteca ---------- */
+const BIB_T = {basico: 'Primeiros passos', valuation: 'Preço justo', dividendos: 'Dividendos', qualidade: 'Qualidade da empresa', exterior: 'Investir em dólar', impostos: 'Impostos', indices: 'ETFs e índices', comportamento: 'Cabeça de investidor',
+  buffett: 'Buffett', graham: 'Graham', lynch: 'Lynch', greenblatt: 'Greenblatt', piotroski: 'Piotroski', divg: 'Dividendos que crescem', bazin: 'Bazin', barsi: 'Barsi', fisher: 'Fisher', bogle: 'Bogle', damodaran: 'Damodaran'};
+const BIB = [
+  // livros
+  {id: 'b_graham', t: 'livro', ti: 'O Investidor Inteligente', au: 'Benjamin Graham', l: 'pt', tp: ['graham', 'qualidade', 'comportamento', 'valuation'], nv: 2, por: 'O livro que formou Buffett: margem de segurança, o "Sr. Mercado" e os testes do investidor defensivo (capítulo 14).'},
+  {id: 'b_lynch', t: 'livro', ti: 'O jeito Peter Lynch de investir', au: 'Peter Lynch e John Rothchild (Benvirá)', l: 'pt', tp: ['lynch', 'basico', 'valuation'], nv: 1, por: 'Como achar empresas a partir do que você vê no dia a dia, os seis tipos de ação e o PEG. Leitura leve.'},
+  {id: 'b_fisher', t: 'livro', ti: 'Ações comuns, lucros extraordinários', au: 'Philip Fisher (Benvirá)', l: 'pt', tp: ['fisher', 'qualidade'], nv: 2, por: 'Os 15 pontos para avaliar a qualidade de uma empresa além dos números.'},
+  {id: 'b_greenblatt', t: 'livro', ti: 'A Fórmula Mágica de Joel Greenblatt para Bater o Mercado de Ações', au: 'Joel Greenblatt', l: 'pt', tp: ['greenblatt', 'valuation', 'basico'], nv: 1, por: 'Curto e didático: por que comprar boas empresas baratas funciona e como montar a carteira da fórmula.'},
+  {id: 'b_bogle', t: 'livro', ti: 'O investidor de bom senso', au: 'John C. Bogle (Sextante)', l: 'pt', tp: ['bogle', 'indices', 'exterior', 'basico'], nv: 1, por: 'Por que, para a maioria das pessoas, comprar o mercado inteiro por um fundo de índice barato vence a maioria dos gestores.'},
+  {id: 'b_marks', t: 'livro', ti: 'O mais importante para o investidor', au: 'Howard Marks', l: 'pt', tp: ['comportamento', 'valuation'], nv: 2, por: 'Risco, ciclos e o "pensamento de segundo nível". Um dos livros mais indicados pelos gestores entrevistados no podcast Stock Pickers.'},
+  {id: 'b_housel', t: 'livro', ti: 'A psicologia financeira', au: 'Morgan Housel', l: 'pt', tp: ['comportamento', 'basico'], nv: 1, por: 'Histórias curtas sobre como o comportamento pesa mais que a inteligência no resultado com dinheiro.'},
+  {id: 'b_hagstrom', t: 'livro', ti: 'O jeito Warren Buffett de investir', au: 'Robert G. Hagstrom', l: 'pt', tp: ['buffett', 'qualidade'], nv: 1, por: 'Os princípios de Buffett organizados em regras sobre o negócio, a gestão, as finanças e o preço.'},
+  {id: 'b_bazin', t: 'livro', ti: 'Faça Fortuna com Ações, Antes que Seja Tarde', au: 'Décio Bazin (1992)', l: 'pt', tp: ['bazin', 'dividendos'], nv: 1, por: 'O método brasileiro de dividendos: preço-teto de 6%, pouca dívida e paciência.'},
+  // cartas, vídeos e cursos gratuitos
+  {id: 's_cartas', t: 'site', ti: 'Cartas de Warren Buffett aos acionistas (desde 1977)', au: 'Berkshire Hathaway', l: 'en', url: 'https://www.berkshirehathaway.com/letters/letters.html', tp: ['buffett', 'qualidade'], nv: 2, por: 'A fonte original e gratuita. Comece pelas mais recentes; o navegador traduz a página.'},
+  {id: 's_guru', t: 'site', ti: 'Cartas de Buffett organizadas por conceito', au: 'GuruFocus', l: 'en', url: 'https://www.gurufocus.com/warren-buffett', tp: ['buffett'], nv: 2, por: 'Todas as cartas de 1957 em diante, ligadas por ideia (fosso, Sr. Mercado, float), empresa e pessoa.'},
+  {id: 's_cnbc', t: 'video', ti: 'Warren Buffett Archive', au: 'CNBC', l: 'en', url: 'https://buffett.cnbc.com', tp: ['buffett', 'comportamento'], nv: 2, por: 'As reuniões anuais da Berkshire desde 1994 em vídeo, com transcrição e busca por assunto.'},
+  {id: 'v_damo_val', t: 'video', ti: 'Curso completo de Valuation (aulas da NYU)', au: 'Aswath Damodaran', l: 'en', url: 'https://www.youtube.com/playlist?list=PLUkh9m2BorqlvUMO3nMwXOG-VIqxmAh3t', tp: ['damodaran', 'valuation'], nv: 3, por: 'O professor mais citado em preço justo dá o curso inteiro de graça. Ative as legendas traduzidas.'},
+  {id: 'v_damo_ch', t: 'video', ti: 'Canal do Aswath Damodaran', au: 'YouTube', l: 'en', url: 'https://www.youtube.com/@aswathdamodaranonvaluation', tp: ['damodaran', 'valuation'], nv: 2, por: 'Aulas curtas sobre fluxo de caixa, risco e avaliação de empresas reais.'},
+  {id: 's_damo', t: 'site', ti: 'Damodaran Online: risco-país, múltiplos por setor e planilhas', au: 'NYU Stern', l: 'en', url: 'https://pages.stern.nyu.edu/~adamodar/', tp: ['damodaran', 'valuation', 'exterior'], nv: 3, por: 'De onde vêm o prêmio de risco do Brasil e os juros usados no painel Brasil × EUA da plataforma.'},
+  {id: 's_damo_blog', t: 'site', ti: 'Musings on Markets (blog do Damodaran)', au: 'Aswath Damodaran', l: 'en', url: 'https://aswathdamodaran.blogspot.com', tp: ['damodaran', 'valuation'], nv: 2, por: 'Análises de empresas e mercados com os números abertos.'},
+  {id: 's_rr', t: 'site', ti: 'Rational Reminder (podcast) e Common Sense Investing (YouTube)', au: 'Ben Felix e Cameron Passmore', l: 'en', url: 'https://rationalreminder.ca', tp: ['bogle', 'indices', 'comportamento'], nv: 2, por: 'Investimento baseado em pesquisa acadêmica: índices, fatores, custos e erros comuns.'},
+  {id: 's_magic', t: 'site', ti: 'Magic Formula Investing', au: 'Site do Joel Greenblatt', l: 'en', url: 'https://www.magicformulainvesting.com', tp: ['greenblatt'], nv: 2, por: 'Filtro gratuito da fórmula para ações americanas (pede cadastro).'},
+  {id: 'v_suno', t: 'video', ti: 'Canal da Suno no YouTube', au: 'Suno Research', l: 'pt', url: 'https://www.youtube.com/channel/UCWDeEIDAIi_oYKDiqwfGyRg', tp: ['basico', 'dividendos'], nv: 1, por: 'Vídeos em português sobre ações brasileiras, dividendos e value investing.'},
+  {id: 'v_ebitda', t: 'video', ti: 'What is EBITDA? Explained simply (5 min)', au: 'Ryan O\'Connell', l: 'en', url: 'https://ryanoconnellfinance.com/video/what-is-ebitda-explained-simply-with-examples/', tp: ['basico'], nv: 1, por: 'O que o EBITDA mostra e o que ele esconde, com uma conta do começo ao fim.'},
+  // artigos
+  {id: 'a_pl_b3', t: 'artigo', ti: 'Como funciona o P/L', au: 'B3 Bora Investir', l: 'pt', url: 'https://borainvestir.b3.com.br/tipos-de-investimentos/renda-variavel/acoes/preco-sobre-lucro/', tp: ['basico', 'valuation'], nv: 1, por: 'O indicador mais usado, explicado pela própria bolsa.'},
+  {id: 'a_pl_si', t: 'artigo', ti: 'O que é o P/L', au: 'Status Invest', l: 'pt', url: 'https://statusinvest.com.br/termos/p/p-l', tp: ['basico', 'valuation'], nv: 1, por: 'Fórmula, exemplo e limites do P/L.'},
+  {id: 'a_ebitda', t: 'artigo', ti: 'EBITDA: o que é, para que serve e como calcular', au: 'Eu Quero Investir', l: 'pt', url: 'https://www.euqueroinvestir.com/ebitda-o-que-e-para-que-serve-e-como-calcular/', tp: ['basico'], nv: 1, por: 'Em português, com o que significa EBITDA negativo.'},
+  {id: 'a_buffett_b3', t: 'artigo', ti: 'Warren Buffett: métodos para seguir e quais ignorar', au: 'B3 Bora Investir', l: 'pt', url: 'https://borainvestir.b3.com.br/objetivos-financeiros/investir-melhor/warren-buffett-metodos-de-investimento-para-seguir-e-quais-ignorar/', tp: ['buffett', 'basico'], nv: 1, por: 'Resumo do método e do que não faz sentido copiar.'},
+  {id: 'a_aaii_graham', t: 'artigo', ti: 'The Essence of the Benjamin Graham Approach', au: 'AAII', l: 'en', url: 'https://www.aaii.com/journal/article/the-essence-of-the-benjamin-graham-approach', tp: ['graham'], nv: 2, por: 'Como os critérios de Graham viram filtros de ações hoje.'},
+  {id: 'a_peg_pt', t: 'artigo', ti: 'O que é PEG Ratio', au: 'Status Invest', l: 'pt', url: 'https://statusinvest.com.br/termos/p/peg-ratio', tp: ['lynch', 'valuation'], nv: 1, por: 'O indicador do Lynch em português.'},
+  {id: 'a_peg', t: 'artigo', ti: 'PEG ratio', au: 'Wikipédia', l: 'en', url: 'https://en.wikipedia.org/wiki/PEG_ratio', tp: ['lynch', 'valuation'], nv: 2, por: 'Origem (Mario Farina, 1969), a regra de Lynch e as críticas.'},
+  {id: 'a_magic_suno', t: 'artigo', ti: 'A Fórmula Mágica de Joel Greenblatt', au: 'Suno', l: 'pt', url: 'https://www.suno.com.br/artigos/formula-magica-de-joel-grenblatt-little-book-beats-market/', tp: ['greenblatt'], nv: 1, por: 'Passo a passo da fórmula em português.'},
+  {id: 'a_piotroski', t: 'artigo', ti: 'Piotroski F-score', au: 'Wikipédia', l: 'en', url: 'https://en.wikipedia.org/wiki/Piotroski_F-score', tp: ['piotroski', 'qualidade'], nv: 2, por: 'Os nove testes, os três grupos e o artigo original de 2000.'},
+  {id: 's_aristo', t: 'site', ti: 'S&P 500 Dividend Aristocrats', au: 'S&P Dow Jones Indices', l: 'pt', url: 'https://www.spglobal.com/spdji/pt/indices/strategy/sp-500-dividend-aristocrats/', tp: ['divg', 'dividendos', 'exterior'], nv: 1, por: 'O índice das empresas do S&P 500 que aumentam o dividendo há 25 anos ou mais.'},
+  {id: 'a_chowder', t: 'artigo', ti: 'Chowder Rule: find high dividend growth stocks', au: 'Liberated Stock Trader', l: 'en', url: 'https://www.liberatedstocktrader.com/chowder-rule/', tp: ['divg', 'dividendos'], nv: 2, por: 'A regra DY + crescimento do dividendo, com calculadora.'},
+  {id: 'a_bazin', t: 'artigo', ti: 'Método Bazin: como funciona e como aplicar', au: 'Investidor10', l: 'pt', url: 'https://investidor10.com.br/conteudo/estrategia-de-decio-bazin/', tp: ['bazin', 'dividendos'], nv: 1, por: 'Quem foi Bazin, os critérios e o preço-teto.'},
+  {id: 'a_barsi', t: 'artigo', ti: 'Luiz Barsi e a carteira previdenciária', au: 'Suno', l: 'pt', url: 'https://www.suno.com.br/tudo-sobre/luiz-barsi', tp: ['barsi', 'dividendos'], nv: 1, por: 'A história, os setores perenes e o método.'},
+  // impostos e regras
+  {id: 'a_ir_ext', t: 'artigo', ti: 'Como funciona o imposto para quem investe no exterior', au: 'InfoMoney', l: 'pt', url: 'https://www.infomoney.com.br/minhas-financas/imposto-de-renda-como-funciona-a-tributacao-para-quem-tem-investimento-no-exterior/', tp: ['impostos', 'exterior'], nv: 1, por: 'Tributação anual na declaração, PTAX e compensação do imposto pago lá fora.'},
+  {id: 'l_14754', t: 'lei', ti: 'Lei 14.754/2023: tributação de aplicações no exterior', au: 'Planalto', l: 'pt', url: 'https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2023/Lei/L14754.htm', tp: ['impostos', 'exterior'], nv: 2, por: 'A lei que define como ETFs, ações e cripto no exterior pagam imposto.'},
+  {id: 'l_rfb', t: 'lei', ti: 'Perguntas e respostas da Receita sobre a Lei 14.754', au: 'Receita Federal', l: 'pt', url: 'https://www.gov.br/fazenda/pt-br/acesso-a-informacao/perguntas-frequentes/tributacao-offshore/29-4-24-perguntas-e-respostas-offshores-lei-14-754-e-in-rfb-2-180.pdf', tp: ['impostos', 'exterior'], nv: 2, por: 'As dúvidas comuns respondidas pela própria Receita (PDF).'}
+];
+/* vídeos: busca no YouTube com termos escolhidos (sempre funciona, sem link quebrado) */
+const BIB_YT = {basico: [['análise fundamentalista para iniciantes P/L ROE', 'pt'], ['stock market basics for beginners fundamental analysis', 'en']], valuation: [['valuation fluxo de caixa descontado explicado', 'pt'], ['Damodaran valuation intrinsic value', 'en']],
+  dividendos: [['como viver de dividendos ações preço teto', 'pt'], ['dividend growth investing explained', 'en']], qualidade: [['vantagem competitiva fosso econômico ações', 'pt'], ['economic moat explained Morningstar', 'en']],
+  exterior: [['como investir no exterior ETF irlandês acumulação', 'pt'], ['S&P 500 ETF non US residents Ireland domiciled', 'en']], impostos: [['imposto investimento exterior lei 14754 declaração', 'pt']], indices: [['ETF S&P 500 para brasileiros', 'pt'], ['Ben Felix index funds', 'en']],
+  comportamento: [['psicologia financeira Morgan Housel resumo', 'pt'], ['Howard Marks second level thinking', 'en']], buffett: [['Warren Buffett carta aos acionistas explicada', 'pt'], ['Berkshire Hathaway annual meeting Buffett', 'en']],
+  graham: [['O Investidor Inteligente Benjamin Graham resumo', 'pt'], ['Benjamin Graham defensive investor criteria', 'en']], lynch: [['Peter Lynch PEG como investir', 'pt'], ['Peter Lynch lecture One Up on Wall Street', 'en']],
+  greenblatt: [['fórmula mágica Greenblatt explicada', 'pt'], ['Joel Greenblatt magic formula lecture', 'en']], piotroski: [['Piotroski F-Score explicado', 'pt'], ['Piotroski F-Score explained', 'en']],
+  divg: [['dividend aristocrats para brasileiros', 'pt'], ['Chowder rule dividend growth', 'en']], bazin: [['método Bazin preço teto explicado', 'pt']], barsi: [['Luiz Barsi carteira previdenciária entrevista', 'pt']],
+  fisher: [['Philip Fisher 15 pontos ações comuns lucros extraordinários', 'pt']], bogle: [['John Bogle fundos de índice', 'pt'], ['John Bogle index investing interview', 'en']], damodaran: [['Damodaran valuation aula legendada', 'pt'], ['Aswath Damodaran valuation class', 'en']]};
+const ytUrl = q => 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q);
+const BIB_TRILHAS = [
+  {id: 'dolar', ti: 'Primeiros passos para investir em dólar', por: 'Para o seu plano de comprar dólares todo mês: o que comprar, quanto custa e como declarar.', itens: ['b_bogle', 's_rr', 'a_ir_ext', 'l_rfb', 's_aristo'], gl: ['dy', 'fee', 'cagr', 'vol'], app: [['#dolar', 'Investir em dólar'], ['#etfs', 'Comparar ETFs']]},
+  {id: 'buffett', ti: 'Ler uma empresa como Buffett', por: 'Do P/L ao fosso: os números que contam se o negócio é bom e se o preço é justo.', itens: ['a_pl_b3', 'a_ebitda', 'v_ebitda', 'a_buffett_b3', 'b_hagstrom', 's_cartas', 's_cnbc'], gl: ['roe', 'mrg', 'ndE', 'fcl', 'pl', 'pvp'], app: [['#resultado', 'Dossiê › aba Mestres']]},
+  {id: 'renda', ti: 'Renda com dividendos (Brasil e EUA)', por: 'Quando o DY engana, preço-teto, dividendo que cresce e o imposto de cada país.', itens: ['a_bazin', 'b_bazin', 'a_barsi', 's_aristo', 'a_chowder'], gl: ['dy', 'payout', 'dpa', 'teto', 'chowder', 'divup'], app: [['#mestres', 'Estratégias: Bazin, Barsi e dividendos'], ['#proventos', 'Calendário de proventos']]},
+  {id: 'preco', ti: 'Preço justo de verdade', por: 'Dos múltiplos simples ao fluxo de caixa descontado do Damodaran.', itens: ['a_pl_si', 'a_peg_pt', 'b_greenblatt', 'a_magic_suno', 'b_lynch', 'v_damo_ch', 'v_damo_val', 's_damo'], gl: ['pl', 'ev', 'ey', 'peg', 'grahamN', 'magic'], app: [['#bolsa', 'Bolsa cara ou barata']]},
+  {id: 'cabeca', ti: 'Cabeça de investidor', por: 'O que separa quem fica rico de quem desiste no meio do caminho.', itens: ['b_housel', 'b_marks', 'b_graham'], gl: ['vol', 'dd'], app: []}
+];
+/* termos do dicionário → temas da biblioteca */
+const GL_TOPIC = {pl: 'valuation', pvp: 'valuation', ev: 'valuation', ey: 'valuation', fcy: 'valuation', bky: 'valuation', peg: 'lynch', grahamN: 'graham', magic: 'greenblatt', fscore: 'piotroski', teto: 'bazin', chowder: 'divg', divup: 'divg',
+  dy: 'dividendos', payout: 'dividendos', dpa: 'dividendos', div: 'dividendos', dyr: 'dividendos', roe: 'qualidade', roa: 'qualidade', mrg: 'qualidade', mebitda: 'qualidade', nip: 'qualidade', ndE: 'qualidade', nd: 'qualidade', fcl: 'qualidade', ocf: 'qualidade', jurE: 'exterior', eyr: 'exterior', fee: 'indices', vol: 'comportamento', dd: 'comportamento', beta: 'comportamento'};
+Object.assign(GL, {
+  peg: {n: 'PEG (P/L sobre crescimento)', f: 'P/L ÷ crescimento anual do lucro por ação (em %)', o: 'Quanto você paga pelo lucro, descontado o quanto ele cresce. Popularizado por Peter Lynch.', p: 'Um P/L de 30 pode ser barato para quem cresce 40% ao ano e caro para quem cresce 5%. O PEG coloca os dois na mesma régua.', ex: 'P/L de 20 e lucro crescendo 25% ao ano: PEG de 0,8.', b: 'Até 1; abaixo de 0,5 Lynch considerava muito barato.', r: 'Acima de 2, ou crescimento que não deve durar.'},
+  grahamN: {n: 'Número de Graham', f: '√(22,5 × lucro por ação × patrimônio por ação)', o: 'O preço máximo que o investidor defensivo de Graham pagaria: o ponto em que P/L × P/VP chega a 22,5 (P/L 15 × P/VP 1,5).', p: 'Dá uma referência de preço justo para empresas estáveis com lucro e patrimônio reais.', ex: 'LPA de R$ 4 e VPA de R$ 20: √(22,5 × 4 × 20) = R$ 42,43.', b: 'Preço abaixo do número: margem de segurança.', r: 'Não serve para empresas de tecnologia ou com patrimônio pequeno; compare com outros métodos.'},
+  magic: {n: 'Fórmula Mágica (Greenblatt)', f: 'Posição no ranking de EBIT ÷ valor da firma + posição no ranking de retorno sobre o capital', o: 'Junta empresas boas (que rendem muito sobre o capital) e baratas (lucro alto para o preço).', p: 'Evita os dois erros mais comuns: comprar empresa boa cara demais e empresa barata ruim.', ex: 'A empresa é a 10ª mais barata e a 25ª mais rentável: soma 35. Compram-se as 20 a 30 de menor soma.', b: 'Entre as 30 primeiras da bolsa.', r: 'Funciona como carteira e por anos, não ação por ação.'},
+  fscore: {n: 'F-Score de Piotroski', f: 'Soma de testes de 0 ou 1 sobre lucro, caixa, dívida, ações emitidas, margem e giro', o: 'Nota de saúde financeira que compara o último balanço com o anterior.', p: 'Separa a empresa barata que está melhorando da que está barata porque está piorando.', ex: 'Lucro positivo, caixa maior que o lucro, dívida caindo e margem subindo somam 4 pontos.', b: '8 ou 9 (de 9).', r: '0 a 2: piorando em quase tudo.'},
+  teto: {n: 'Preço-teto (Bazin)', f: 'Dividendo médio por ação ÷ 6%', o: 'O maior preço que garante 6% ao ano em dividendos se a empresa mantiver o pagamento.', p: 'Transforma uma meta de renda num preço máximo de compra.', ex: 'Dividendo médio de R$ 3 por ação: preço-teto de R$ 50.', b: 'Preço abaixo do teto com dividendos estáveis.', r: 'Teto calculado com um ano de pagamento extraordinário.'},
+  chowder: {n: 'Número Chowder', f: 'Dividend yield + crescimento anual do dividendo em 5 anos', o: 'Estimativa simples do retorno de uma ação de dividendos: a renda de hoje mais o quanto ela cresce.', p: 'Evita escolher só pelo DY alto, que muitas vezes vem de empresa sem crescimento.', ex: 'DY de 3% e dividendo crescendo 9% ao ano: Chowder de 12.', b: '12 ou mais (15 se o DY é menor que 3%; 8 para energia elétrica e saneamento).', r: 'DY alto com dividendo encolhendo.'},
+  divup: {n: 'Anos seguidos de aumento do dividendo', f: 'Quantos anos civis seguidos o total pago por ação foi maior que no ano anterior', o: 'Mostra a disciplina da empresa em aumentar a renda do acionista.', p: 'Empresas que aumentam o dividendo por muitos anos costumam ter lucro previsível e gestão conservadora.', ex: 'Pagou US$ 1,60, 1,68, 1,76 e 1,84 por ação: 3 anos seguidos de aumento.', b: '5 anos ou mais (os "Aristocratas" do S&P 500 têm 25 ou mais).', r: 'Corte recente no dividendo.', nota: 'Na plataforma, o histórico de dividendos começa em 2017.'},
+  dy5: {n: 'DY médio de 5 anos', f: 'Média anual dos proventos dos últimos 5 anos ÷ preço atual', o: 'O rendimento típico, sem o efeito de um ano com pagamento extraordinário.', p: 'É o número que Bazin e Barsi usariam para o preço-teto.', ex: 'Pagou R$ 2, R$ 2,20, R$ 5 (extraordinário), R$ 2,30 e R$ 2,50: média de R$ 2,80.', b: 'Perto do DY de 12 meses.', r: 'DY de 12 meses muito acima da média.'}
+});
+const BIB_K = 'wsf-bib';
+const bibSt = () => { try { return JSON.parse(localStorage.getItem(BIB_K) || '{}'); } catch (e) { return {}; } };
+const bibSet = (id, v) => { const s = bibSt(); if (v) s[id] = v; else delete s[id]; try { localStorage.setItem(BIB_K, JSON.stringify(s)); } catch (e) {} };
+const bibById = id => BIB.find(b => b.id === id);
+const BIB_TI = {livro: 'Livro', video: 'Vídeo', site: 'Site', artigo: 'Artigo', lei: 'Lei e regra'};
+const BIB_IC = {livro: 'book', video: 'play', site: 'globe', artigo: 'list', lei: 'landmark'};
+const NV = ['', 'Começo', 'Intermediário', 'Avançado'];
+function bibLinks(ids) {
+  return (ids || []).map(bibById).filter(Boolean).slice(0, 3).map(b => b.url ? `<a class="btn sm ghost" href="${esc(b.url)}" target="_blank" rel="noopener" title="${esc(b.por)}">${ic(BIB_IC[b.t])}${esc(b.ti.length > 34 ? b.ti.slice(0, 32) + '…' : b.ti)}</a>` : `<a class="btn sm ghost" href="#biblioteca" data-bib-q="${esc(b.ti)}" title="${esc(b.por)}">${ic('book')}Livro: ${esc(b.ti.length > 30 ? b.ti.slice(0, 28) + '…' : b.ti)}</a>`).join('');
+}
+S.bib = S.bib || {q: '', tp: '', t: '', aba: 'tudo'};
+function bibItem(b, st) {
+  const s = st[b.id] || '';
+  return `<article class="bib-it" data-bib-id="${b.id}"><div class="bib-ic">${ic(BIB_IC[b.t])}</div><div class="bib-bd">
+    <div class="bib-meta"><span>${BIB_TI[b.t]}</span><span>${b.l === 'pt' ? 'Português' : 'Inglês'}</span><span>${NV[b.nv]}</span></div>
+    <h4>${b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.ti)}</a>` : esc(b.ti)}</h4><div class="faint bib-au">${esc(b.au)}</div><p>${esc(b.por)}</p>
+    <div class="bib-tps">${b.tp.map(t => `<button type="button" class="bib-tp" data-bib-topic="${t}">${esc(BIB_T[t] || t)}</button>`).join('')}</div></div>
+    <div class="bib-side"><label class="bib-st"><span class="sr">Minha estante</span><select class="inp" data-bib-st="${b.id}"><option value="">Na estante?</option>${[['quero', 'Quero ler'], ['lendo', b.t === 'video' ? 'Assistindo' : 'Lendo'], ['lido', b.t === 'video' ? 'Assisti' : 'Lido']].map(([v, l]) => `<option value="${v}" ${s === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <button type="button" class="btn sm ghost" data-bib-md="${b.id}" title="Copia uma nota em Markdown no formato do seu cofre do Obsidian">${ic('copy')}Nota p/ Obsidian</button></div></article>`;
+}
+function vBiblio() {
+  const st = bibSt(), q = S.bib.q.trim().toLowerCase(), tp = S.bib.tp, ty = S.bib.t, aba = S.bib.aba;
+  const match = b => (!tp || b.tp.includes(tp)) && (!ty || b.t === ty) && (!q || (b.ti + ' ' + b.au + ' ' + b.por + ' ' + b.tp.map(t => BIB_T[t]).join(' ')).toLowerCase().includes(q));
+  const items = BIB.filter(match).sort((a, b) => a.nv - b.nv || (a.l === 'pt' ? -1 : 1));
+  const counts = {quero: 0, lendo: 0, lido: 0}; Object.values(st).forEach(v => { if (counts[v] != null) counts[v]++; });
+  const tabs = [['tudo', 'Tudo'], ['trilhas', 'Trilhas de estudo'], ['termos', 'Dicionário'], ['estante', `Minha estante (${Object.keys(st).length})`]];
+  const topics = ['basico', 'valuation', 'dividendos', 'qualidade', 'exterior', 'impostos', 'indices', 'comportamento', 'buffett', 'graham', 'lynch', 'greenblatt', 'piotroski', 'divg', 'bazin', 'barsi', 'fisher', 'bogle', 'damodaran'];
+  const head = `<div class="panel-h" style="flex-wrap:wrap;gap:10px;align-items:flex-start"><div style="margin-right:auto;max-width:760px"><h3 style="margin:0">Biblioteca</h3><p class="faint" style="margin:4px 0 0">Livros, vídeos, sites e leis escolhidos para cada assunto da plataforma, do começo ao avançado. Marque o que quer ler e copie a nota pronta para o seu cofre do Obsidian.</p></div>
+    <form class="bib-q" data-bib-form role="search"><input class="inp" name="q" value="${esc(S.bib.q)}" placeholder="Buscar: dividendos, Buffett, imposto…" aria-label="Buscar na biblioteca"><button class="btn" type="submit">${ic('list')}Buscar</button></form></div>
+    <div class="seg bib-tabs" role="tablist">${tabs.map(([k, l]) => `<button type="button" role="tab" data-bib-aba="${k}" aria-pressed="${aba === k}">${esc(l)}</button>`).join('')}</div>`;
+  let body = '';
+  if (aba === 'trilhas') {
+    body = `<div class="bib-trs">${BIB_TRILHAS.map(T => `<section class="bib-tr"><h4>${esc(T.ti)}</h4><p class="faint">${esc(T.por)}</p><ol>${T.itens.map(bibById).filter(Boolean).map(b => `<li><span class="bib-tick ${st[b.id] === 'lido' ? 'ok' : ''}" aria-hidden="true">${st[b.id] === 'lido' ? '✓' : ''}</span><span>${ic(BIB_IC[b.t])} ${b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.ti)}</a>` : `<b>${esc(b.ti)}</b>`} <span class="faint">· ${esc(b.au)} · ${b.l === 'pt' ? 'PT' : 'EN'}</span></span></li>`).join('')}</ol>
+      ${T.gl.length ? `<div class="bib-gl"><span class="faint">Termos para dominar:</span> ${T.gl.filter(k => GL[k]).map(k => `<span class="bib-term" ${glAttr(k, '')} tabindex="0">${esc(GL[k].n.split(' (')[0])}</span>`).join('')}</div>` : ''}
+      ${T.app.length ? `<div class="mst-acts">${T.app.map(([h, l]) => `<a class="btn sm" href="${h}">${ic('right')}${esc(l)}</a>`).join('')}</div>` : ''}
+      <p class="faint" style="font-size:.76rem;margin:6px 0 0">Progresso: ${T.itens.filter(i => st[i] === 'lido').length} de ${T.itens.length}</p></section>`).join('')}</div>`;
+  } else if (aba === 'termos') {
+    const keys = Object.keys(GL).filter(k => !/^s_|^f_|^m\d|^r\d|^rbal$/.test(k) && GL[k]?.n && (!q || (GL[k].n + ' ' + (GL[k].o || '')).toLowerCase().includes(q))).sort((a, b) => GL[a].n.localeCompare(GL[b].n, 'pt'));
+    body = `<p class="faint">${keys.length} termos usados na plataforma. Toque ou clique num termo em qualquer tela para ver a explicação; aqui estão todos juntos.</p><div class="bib-dic">${keys.map(k => `<details class="bib-dt"><summary>${esc(GL[k].n)}</summary><div class="bib-dd">${glCard(k)}${GL_TOPIC[k] ? `<button type="button" class="btn sm ghost" data-bib-topic="${GL_TOPIC[k]}">${ic('book')}Para aprender mais: ${esc(BIB_T[GL_TOPIC[k]])}</button>` : ''}</div></details>`).join('')}</div>`;
+  } else {
+    const list = aba === 'estante' ? BIB.filter(b => st[b.id] && match(b)) : items;
+    const tchips = `<div class="bib-chips"><button type="button" class="chip ${!tp ? 'on' : ''}" data-bib-topic="">Todos os temas</button>${topics.map(t => `<button type="button" class="chip ${tp === t ? 'on' : ''}" data-bib-topic="${t}">${esc(BIB_T[t])}</button>`).join('')}</div>
+      <div class="bib-chips"><button type="button" class="chip ${!ty ? 'on' : ''}" data-bib-type="">Tudo</button>${Object.entries(BIB_TI).map(([k, l]) => `<button type="button" class="chip ${ty === k ? 'on' : ''}" data-bib-type="${k}">${ic(BIB_IC[k])}${esc(l)}</button>`).join('')}</div>`;
+    const yt = tp && BIB_YT[tp] ? `<div class="bib-yt">${ic('play')}<span><b>Mais vídeos sobre ${esc(BIB_T[tp])}:</b> ${BIB_YT[tp].map(([s, l]) => `<a href="${ytUrl(s)}" target="_blank" rel="noopener">buscar no YouTube (${l === 'pt' ? 'português' : 'inglês'})</a>`).join(' · ')}</span></div>` : `<div class="bib-yt faint">${ic('play')}<span>Escolha um tema para ver buscas de vídeos prontas no YouTube.</span></div>`;
+    body = `${tchips}${yt}${aba === 'estante' ? `<p class="faint">Quero ler: ${counts.quero} · ${'Lendo'}: ${counts.lendo} · Lidos: ${counts.lido}. A estante fica guardada neste navegador.</p>` : ''}
+      <div class="bib-list">${list.length ? list.map(b => bibItem(b, st)).join('') : `<p class="faint">${aba === 'estante' ? 'Nada na estante ainda. Use "Na estante?" em qualquer item.' : 'Nada encontrado com esses filtros.'}</p>`}</div>`;
+  }
+  return `<div class="panel bib-view">${head}${body}<p class="faint mst-foot">Links conferidos em dezembro de 2026. Livros sem link para não indicar uma loja. A Biblioteca não recebe comissão por nada.</p></div>`;
+}
+function bibMd(b) {
+  const d = new Date().toLocaleDateString('sv-SE', {timeZone: 'America/Sao_Paulo'}), st = bibSt()[b.id];
+  const status = st === 'lido' ? 'concluído' : st === 'lendo' ? 'em andamento' : 'quero ler';
+  return `---\ntipo: recurso\nárea: Finanças\nstatus: ${status}\ncriado: ${d}\nfonte: ${b.url || b.au}\n---\n# ${b.ti}\n\n- **Autor/fonte:** ${b.au}\n- **Formato:** ${BIB_TI[b.t]} · ${b.l === 'pt' ? 'português' : 'inglês'} · ${NV[b.nv].toLowerCase()}\n- **Por que:** ${b.por}\n${b.url ? `- **Link:** ${b.url}\n` : ''}- **Temas:** ${b.tp.map(t => BIB_T[t]).join(', ')}\n\n## Anotações\n- \n\n## O que vou aplicar no W.S. Finance\n- [ ] \n\nLigado a [[Finanças]] · [[Início]]\n#aprendizado\n`;
+}
+async function copyTxt(s) {
+  try { await navigator.clipboard.writeText(s); return true; } catch (e) {
+    const ta = document.createElement('textarea'); ta.value = s; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (er) {} ta.remove(); return ok;
+  }
+}
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-bib-topic],[data-bib-type],[data-bib-aba],[data-bib-md],[data-bib-q]');
+  if (!t) return;
+  if (t.dataset.bibMd != null) { const b = bibById(t.dataset.bibMd); if (b) toast(await copyTxt(bibMd(b)) ? 'Nota copiada. Cole no Obsidian (pasta 04 Recursos).' : 'Não consegui copiar neste navegador.', false); return; }
+  if (t.dataset.bibQ != null) { S.bib.q = t.dataset.bibQ; S.bib.tp = ''; S.bib.t = ''; S.bib.aba = 'tudo'; if (S.view === 'biblioteca') { e.preventDefault(); render(); } return; }
+  if (t.dataset.bibAba) { S.bib.aba = t.dataset.bibAba; render(); return; }
+  if (t.dataset.bibType != null) { S.bib.t = t.dataset.bibType; render(); return; }
+  if (t.dataset.bibTopic != null) { S.bib.tp = t.dataset.bibTopic; S.bib.q = ''; if (S.bib.aba !== 'estante') S.bib.aba = 'tudo'; glUnpin(); if (S.view !== 'biblioteca') { e.preventDefault(); location.hash = '#biblioteca'; } else render(); }
+});
+document.addEventListener('change', e => { const s = e.target.closest && e.target.closest('[data-bib-st]'); if (!s) return; bibSet(s.dataset.bibSt, s.value); if (S.bib.aba === 'estante' || S.bib.aba === 'trilhas') render(); else toast(s.value ? 'Guardado na sua estante.' : 'Tirado da estante.', false); });
+document.addEventListener('submit', e => { const f = e.target.closest && e.target.closest('[data-bib-form]'); if (!f) return; e.preventDefault(); S.bib.q = f.q.value; if (S.bib.aba === 'trilhas') S.bib.aba = 'tudo'; render(); setTimeout(() => document.querySelector('[data-bib-form] input')?.focus(), 0); });
+
+/* ---------- 5) balão do dicionário fixável com "Aprenda mais" ---------- */
+let _glPin = null;
+function glUnpin() { if (_glPin) { _glPin.remove(); _glPin = null; document.body.classList.remove('gl-pinned'); } }
+document.addEventListener('click', e => {
+  if (_glPin && _glPin.contains(e.target)) { if (e.target.closest('[data-gl-x]')) glUnpin(); return; }
+  const t = e.target.closest && e.target.closest('[data-gl]');
+  if (!t || matchMedia('(hover: none)').matches || e.pointerType === 'touch') { if (_glPin && !t) glUnpin(); return; }
+  if (t.closest('a,button,select,input,label,summary,[data-act],[data-fl-pick],[data-msc-go]')) return;
+  glUnpin();
+  const k = t.dataset.gl; if (!GL[k]) return;
+  const c = document.createElement('div'); c.className = 'gl-card gl-pin on'; c.setAttribute('role', 'dialog'); c.setAttribute('aria-label', GL[k].n);
+  c.innerHTML = `<button type="button" class="gl-x" data-gl-x aria-label="Fechar">${ic('x')}</button>${glCard(k, t.dataset.glv)}`;
+  document.body.appendChild(c); _glPin = c; document.body.classList.add('gl-pinned');
+  const b = t.getBoundingClientRect(), r = c.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+  c.style.left = Math.max(8, Math.min(W - r.width - 8, b.left + b.width / 2 - r.width / 2)) + 'px';
+  c.style.top = (b.bottom + 8 + r.height > H - 8 ? Math.max(8, b.top - r.height - 8) : b.bottom + 8) + 'px';
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') glUnpin(); });
+window.addEventListener('hashchange', () => { glUnpin(); document.querySelectorAll('.gl-card.on').forEach(c => c.classList.remove('on')); });
+const _glCardV950 = glCard;
+glCard = function (k, now) {
+  const h = _glCardV950.apply(this, arguments), tp = GL_TOPIC[k] || (k in GL ? 'basico' : null);
+  if (!tp) return h;
+  const ex = BIB.filter(b => b.tp.includes(tp)).sort((a, b) => a.nv - b.nv).slice(0, 2);
+  return h + `<div class="gl-more"><b>Aprenda mais</b>${ex.map(b => b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.ti)}</a>` : `<span>Livro: ${esc(b.ti)}</span>`).join('')}<button type="button" class="sf-lnk" data-bib-topic="${tp}">Tudo sobre ${esc(BIB_T[tp].toLowerCase())} na Biblioteca</button><span class="gl-hint faint">Clique no termo para fixar este balão.</span></div>`;
+};
+</script>
+<style>
+.dvq{margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.dvq-h{display:flex;gap:8px;align-items:center;font-size:.86rem}.dvq ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:5px}
+.dvq li{display:flex;gap:8px;align-items:flex-start;font-size:.82rem;line-height:1.45;color:var(--ink-2)}.dvq li svg{flex:none;margin-top:2px}
+.dvq-warn svg{stroke:var(--warn)}.dvq-good svg{stroke:var(--pos)}.dvq-info svg{stroke:var(--ink-3)}
+.mst-panel{margin-top:4px}.mst-chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.mst-chip{display:flex;flex-direction:column;padding:6px 10px;border-radius:10px;border:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:.78rem;line-height:1.25;background:var(--surface)}
+.mst-chip span{color:var(--ink-3);font-size:.72rem}.mst-chip.mst-ok{border-color:var(--pos);background:var(--pos-soft)}.mst-chip.mst-mid{border-color:var(--warn);background:var(--warn-soft)}.mst-chip.mst-no{opacity:.85}
+.mst-sum{margin:8px 0 4px;font-size:.88rem}.mst-load{font-size:.8rem}
+.mst-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));gap:12px;margin-top:10px}
+.mst-card{border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden;scroll-margin-top:80px}
+.mst-card>header{border-bottom:1px solid var(--line-2)}.mst-card h4{margin:0;padding:12px 14px 0;font-size:.95rem}
+.mst-tg{display:flex;gap:10px;align-items:center;width:100%;padding:10px 12px;background:none;border:0;text-align:left;cursor:pointer;color:var(--ink);font:inherit}
+.mst-tg:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.mst-badge{flex:none;min-width:44px;text-align:center;padding:6px 4px;border-radius:10px;font-weight:750;font-variant-numeric:tabular-nums;background:var(--surface-2)}
+.mst-ok .mst-badge{background:var(--pos-soft);color:var(--pos)}.mst-mid .mst-badge{background:var(--warn-soft);color:var(--warn)}.mst-no .mst-badge{background:var(--neg-soft);color:var(--neg)}
+.mst-hn{display:flex;flex-direction:column;min-width:0;margin-right:auto}.mst-hn span{font-size:.78rem;color:var(--ink-2);line-height:1.35}
+.mst-v{flex:none;font-size:.74rem;font-weight:650;color:var(--ink-3)}
+.mst-b{padding:4px 14px 12px}.mst-t{width:100%;border-collapse:collapse;font-size:.82rem}.mst-t td{padding:7px 4px;border-bottom:1px solid var(--line-2);vertical-align:top}
+.mst-t td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.mst-t .faint{font-size:.72rem}.mst-ck{width:28px;text-align:center}
+.mst-x{font-size:.82rem;margin:10px 0 0;line-height:1.5}.mst-q{font-size:.82rem;margin-top:10px}.mst-q ul{margin:4px 0 0;padding-left:18px}
+.mst-who{margin-top:10px;font-size:.8rem}.mst-who summary{cursor:pointer;font-weight:650;color:var(--ink-2)}.mst-who p{margin:6px 0;line-height:1.5}
+.mst-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.mst-bogle{padding:0 14px 12px}.mst-bogle h4{padding:12px 0 0}.mst-bogle p{font-size:.84rem;line-height:1.5}
+.mst-foot{font-size:.72rem;margin-top:14px}
+.mst-picks{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:8px;margin:12px 0}
+.mst-pick{display:flex;flex-direction:column;gap:2px;padding:9px 11px;border:1px solid var(--line);border-radius:12px;background:var(--surface);text-align:left;cursor:pointer;color:var(--ink);font:inherit}
+.mst-pick span{font-size:.72rem;color:var(--ink-3);line-height:1.3}.mst-pick.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.mst-intro{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;padding:12px 14px;border-radius:14px;background:var(--surface-2)}
+.mst-intro h4{margin:0 0 4px}.mst-intro p{margin:4px 0;font-size:.84rem;line-height:1.5;max-width:90ch}.mst-intro .mst-acts{flex-direction:column;margin:0}
+.mst-cnt{font-size:.84rem;margin:12px 0 6px}.mst-scr tbody tr{cursor:pointer}.mst-scr tbody tr:hover,.mst-scr tbody tr:focus-visible{background:var(--surface-2)}
+.bib-q{display:flex;gap:6px;max-width:100%}.bib-q .inp{height:38px;min-width:0;width:min(260px,100%);flex:1}.bib-tabs{margin:10px 0 12px}
+.bib-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.bib-chips .chip{cursor:pointer;border:1px solid var(--line);background:transparent}.bib-chips .chip.on{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.bib-yt{display:flex;gap:8px;align-items:flex-start;font-size:.82rem;margin:6px 0 12px;padding:8px 10px;border-radius:10px;background:var(--surface-2)}.bib-yt svg{flex:none;margin-top:2px}
+.bib-list{display:flex;flex-direction:column;gap:8px}
+.bib-it{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.bib-ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--surface-2);color:var(--ink-2)}
+.bib-ic svg,.dvq svg,.bib-yt svg,.bib-tr li svg,.mst-acts svg,.bib-chips svg{stroke:currentColor}.bib-ic svg{width:18px;height:18px}
+.bib-meta{display:flex;gap:10px;font-size:.7rem;color:var(--ink-3);font-weight:600}.bib-it h4{margin:2px 0 0;font-size:.95rem;line-height:1.35}.bib-it h4 a{color:inherit}
+.bib-au{font-size:.76rem}.bib-it p{margin:6px 0;font-size:.84rem;line-height:1.5;color:var(--ink-2);max-width:80ch}
+.bib-tps{display:flex;flex-wrap:wrap;gap:4px}.bib-tp{font:inherit;font-size:.7rem;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink-2);cursor:pointer}
+.bib-side{display:flex;flex-direction:column;gap:6px;align-items:stretch;min-width:150px}.bib-side .inp{height:34px;font-size:.8rem}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.bib-trs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:12px}
+.bib-tr{padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}.bib-tr h4{margin:0}.bib-tr>p{margin:4px 0 8px;font-size:.84rem}
+.bib-tr ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;counter-reset:t}.bib-tr li{display:flex;gap:8px;align-items:flex-start;font-size:.84rem;line-height:1.4}
+.bib-tick{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:.7rem;color:var(--pos)}.bib-tick.ok{border-color:var(--pos);background:var(--pos-soft)}
+.bib-gl{margin-top:10px;font-size:.8rem;display:flex;flex-wrap:wrap;gap:6px;align-items:center}.bib-term{padding:2px 8px;border-radius:999px;background:var(--surface-2);border-bottom:1px dotted var(--ink-3);cursor:help}
+.bib-dic{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr));gap:8px;margin-top:8px}
+.bib-dt{border:1px solid var(--line);border-radius:12px;background:var(--surface)}.bib-dt summary{cursor:pointer;padding:10px 12px;font-weight:650;font-size:.86rem}
+.bib-dd{padding:0 12px 12px;font-size:.82rem}.bib-dd .gl-more{display:none}
+.gl-more{display:flex;flex-direction:column;gap:3px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line-2);font-size:.76rem}.gl-more a{color:var(--accent)}
+.gl-more .sf-lnk{text-align:left;padding:0;font-size:.76rem}.gl-hint{font-size:.7rem}
+.gl-card.gl-pin{position:fixed;z-index:80;pointer-events:auto}.gl-pin .gl-hint{display:none}
+.gl-x{position:absolute;top:6px;right:6px;width:26px;height:26px;border:0;border-radius:8px;background:transparent;color:var(--ink-3);cursor:pointer;display:grid;place-items:center}
+body.gl-pinned .gl-card:not(.gl-pin){display:none}
+@media (max-width:760px){.bib-it{grid-template-columns:30px minmax(0,1fr)}.bib-side{grid-column:1/-1;flex-direction:row;min-width:0}.bib-side>*{flex:1}.mst-intro{grid-template-columns:1fr}.mst-intro .mst-acts{flex-direction:row}}
+</style>
