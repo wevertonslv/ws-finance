@@ -15068,3 +15068,198 @@ document.addEventListener('keydown', e => { if (e.altKey && e.key === 'ArrowLeft
 .topbar .nav-back:disabled{opacity:.35;cursor:default}
 @media (max-width:760px){.topbar .nav-back{width:34px;height:34px}}
 </style>
+<script>
+/* ================= v9.49: Brasil × EUA — o mesmo número pesa diferente =================
+   Dados: fn_country_lens (ação country_lens): juros, inflação, risco-país e uma linha por empresa negociada nos dois países.
+   1) Dossiê › Setor: "Brasil × EUA" — juros, custo da dívida, inflação e risco; o mesmo tipo de negócio nos dois países
+      (rentabilidade, crescimento real, dívida e quanto dela vira juros, preço, oscilação, pior queda, lucro constante) e a empresa no meio.
+   2) Setores: "Quão sólido é cada setor" no país escolhido, com o equivalente do outro país.
+   3) Comparar lado a lado: "Juros da dívida ÷ EBITDA" com o custo de cada país e faixas ajustadas para empresas americanas. */
+S.cty = S.cty || null;
+const CTY_F = ['t', 'r', 'sec', 'sub', 'seg', 'mcap', 'roe', 'mrg', 'rg', 'eg', 'nde', 'pe', 'pb', 'dy', 'np', 'ny', 'y1', 'vol', 'dd'];
+const CTY_SEC = {'Consumo Cíclico': 'Consumo cíclico', 'Bens Industriais': 'Indústria', 'Financeiro': 'Financeiro', 'Utilidade Pública': 'Utilidade pública', 'Materiais Básicos': 'Materiais básicos',
+  'Saúde': 'Saúde', 'Consumo não Cíclico': 'Consumo não cíclico', 'Petróleo, Gás e Biocombustíveis': 'Energia', 'Tecnologia da Informação': 'Tecnologia', 'Comunicações': 'Comunicações'};
+const CTY_SEC_R = Object.fromEntries(Object.entries(CTY_SEC).map(([a, b]) => [b, a]));
+const CTY_FIN = ['bancos', 'seguros', 'financeiros'];
+async function ctyLoad() {
+  if (S.cty) return; S.cty = {loading: true};
+  try {
+    const R = await DB.action('country_lens', {}) || {};
+    const rows = (R.emp || []).map(a => { const o = {}; CTY_F.forEach((k, i) => o[k] = a[i]); o.lens = lensFor(o.seg, o.sub, o.sec).id; return o; });
+    S.cty = {J: R.juros || {}, rows, ate: R.ate, feito: R.feito};
+  } catch (e) { S.cty = {erro: friendly(e)}; }
+  ctyPaint();
+}
+const ctyMed = a => { const v = a.filter(x => x != null && isFinite(x)).sort((x, y) => x - y); if (!v.length) return null; const m = Math.floor(v.length / 2); return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+const ctyCost = (reg, J) => reg === 'US' ? N(J.divida_us) : N(J.divida_br);
+const ctyInfl = (reg, J) => reg === 'US' ? N(J.cpi5) : N(J.ipca5);
+const ctyRf = (reg, J) => reg === 'US' ? N(J.ust10 || J.effr) : N(J.selic);
+/* estatísticas de um grupo de empresas num país */
+function ctyStats(rows, reg, J) {
+  const c = ctyCost(reg, J), inf = ctyInfl(reg, J), rf = ctyRf(reg, J);
+  const pe = ctyMed(rows.map(r => r.pe)), nde = ctyMed(rows.map(r => r.nde)), rg = ctyMed(rows.map(r => r.rg));
+  const cons = rows.filter(r => r.ny >= 4); const pos = rows.filter(r => r.nde != null);
+  return {n: rows.length, roe: ctyMed(rows.map(r => r.roe)), mrg: ctyMed(rows.map(r => r.mrg)), rg, rgr: rg == null ? null : ((1 + rg / 100) / (1 + inf / 100) - 1) * 100,
+    eg: ctyMed(rows.map(r => r.eg)), nde, jur: nde == null ? null : Math.max(0, nde) * c, hi: pos.length ? pos.filter(r => r.nde > 3).length / pos.length * 100 : null,
+    pe, pb: ctyMed(rows.map(r => r.pb)), dy: ctyMed(rows.map(r => r.dy)), ey: pe ? 100 / pe - rf : null,
+    vol: ctyMed(rows.map(r => r.vol)), dd: ctyMed(rows.map(r => r.dd)), y1: ctyMed(rows.map(r => r.y1)),
+    lucro: cons.length ? cons.filter(r => r.np >= r.ny).length / cons.length * 100 : null};
+}
+/* nota de solidez de cada setor dentro do país: oscilação, pior queda, lucro constante, dívida (em juros) e rentabilidade */
+function ctySolid(reg, J) {
+  const R = S.cty.rows.filter(r => r.r === reg), secs = [...new Set(R.map(r => r.sec))];
+  const st = secs.map(s => ({sec: s, ...ctyStats(R.filter(r => r.sec === s), reg, J)})).filter(x => x.n >= 3);
+  const keys = [['vol', -1], ['dd', 1], ['lucro', 1], ['jur', -1], ['roe', 1]];
+  st.forEach(x => {
+    let s = 0, w = 0;
+    keys.forEach(([k, d]) => { const vals = st.map(y => y[k]).filter(v => v != null); if (x[k] == null || vals.length < 3) return; const below = vals.filter(v => (v - x[k]) * d < 0).length; s += below / (vals.length - 1); w++; });
+    x.sol = w ? s / w * 10 : null;
+  });
+  return st.sort((a, b) => N(b.sol) - N(a.sol));
+}
+const ctyLab = s => s == null ? '' : s >= 6.5 ? 'Mais sólido' : s <= 3.5 ? 'Mais arriscado' : 'Intermediário';
+const ctyCls = s => s == null ? '' : s >= 6.5 ? 'pos' : s <= 3.5 ? 'neg' : '';
+const cP = (v, d = 1) => v == null ? '—' : fmtN(v, d) + '%', cX = v => v == null ? '—' : fmtN(v, v >= 10 ? 1 : 2) + 'x', cS = v => v == null ? '—' : pctS(v, 1);
+
+/* ---------- cartões de juros e risco (comuns às duas telas) ---------- */
+function ctyCards(J) {
+  const rrBR = N(J.selic) - N(J.ipca12), rrUS = N(J.effr) - N(J.cpi12), ratio = N(J.divida_br) / (N(J.divida_us) || 1);
+  const card = (t, br, us, note, gl) => `<div class="cty-card"${gl ? glAttr(gl, '') : ''}><span class="faint">${t}</span><div class="cty-two"><span><i class="cty-f">BR</i><b class="num">${br}</b></span><span><i class="cty-f us">EUA</i><b class="num">${us}</b></span></div>${note ? `<small class="faint">${note}</small>` : ''}</div>`;
+  return `<div class="cty-cards">
+    ${card('Juros básicos', cP(J.selic, 2), cP(J.effr, 2), 'Selic e juro do Fed', '')}
+    ${card('Juros acima da inflação', cP(rrBR), cP(rrUS), 'Selic − IPCA e Fed − CPI de 12 meses', '')}
+    ${card('Custo típico da dívida de uma empresa', cP(J.divida_br), cP(J.divida_us), `CDI + 1,75 e Treasury de 10 anos + 1,5 (estimado): ${fmtN(ratio, 1)}× mais caro aqui`, '')}
+    ${card('Inflação (ao ano, 5 anos)', cP(J.ipca5), cP(J.cpi5), `12 meses: ${cP(J.ipca12)} e ${cP(J.cpi12)}`, '')}
+    ${card('Retorno extra que o investidor exige de ações', cP(N(J.erp_maduro) + N(J.crp_br)), cP(J.erp_maduro), `risco-país do Brasil ≈ ${cP(J.crp_br)}`, '')}
+  </div>`;
+}
+
+/* ---------- 1) dossiê › Setor ---------- */
+function ctyPaint() {
+  const p = document.getElementById('cty-panel'); if (p) { const t = document.createElement('div'); t.innerHTML = ctyPanel(normSym(S.fl.sym)); p.replaceWith(t.firstElementChild); }
+  const q = document.getElementById('csol-panel'); if (q && S.view === 'setores') { const t = document.createElement('div'); t.innerHTML = csolPanel(); q.replaceWith(t.firstElementChild); }
+  if (typeof lensPaint === 'function') try { lensPaint(); } catch (e) {}
+}
+function ctyPanel(sym) {
+  if (!S.cty) setTimeout(ctyLoad, 0);
+  const wrap = b => `<section class="panel cty-panel" id="cty-panel"><div class="panel-h" style="flex-wrap:wrap;gap:8px"><h3 style="margin:0;margin-right:auto">Brasil × EUA: o mesmo número pesa diferente</h3></div>${b}</section>`;
+  if (!S.cty || S.cty.loading) return wrap('<div class="skel" style="height:240px"></div>');
+  if (S.cty.erro) return wrap(`<p class="faint">${esc(S.cty.erro)}</p>`);
+  const {J, rows} = S.cty, tk = sym.replace('.SA', ''), me = rows.find(r => r.t === tk);
+  const reg = me ? me.r : (isBR(sym) ? 'BR' : 'US'), oth = reg === 'BR' ? 'US' : 'BR';
+  const P = S.dz.peers?.[sym] || {}, L = lensFor(me?.seg || P.segment || P.industry, me?.sub || P.subsector, me?.sec || P.sector);
+  const fin = CTY_FIN.includes(L.id);
+  let grpName, gHere, gThere;
+  if (L.id !== 'geral') { grpName = L.nome; gHere = rows.filter(r => r.r === reg && r.lens === L.id); gThere = rows.filter(r => r.r === oth && r.lens === L.id); }
+  if (!gHere || gHere.length < 3 || gThere.length < 3) {
+    const sec = me?.sec || P.sector, sec2 = reg === 'BR' ? CTY_SEC[sec] : CTY_SEC_R[sec];
+    grpName = 'Setor ' + (sec || '—'); gHere = rows.filter(r => r.r === reg && r.sec === sec); gThere = rows.filter(r => r.r === oth && r.sec === sec2);
+  }
+  const A = ctyStats(gHere, reg, J), B = ctyStats(gThere, oth, J), MA = ctyStats(rows.filter(r => r.r === reg), reg, J), MB = ctyStats(rows.filter(r => r.r === oth), oth, J);
+  const C = me ? ctyStats([me], reg, J) : null;
+  const nm = r => r === 'BR' ? 'no Brasil' : 'nos EUA', NM = r => r === 'BR' ? 'Brasil' : 'EUA';
+  // tabela
+  const R = [
+    ['Empresas comparadas', x => x.n == null ? '—' : String(x.n), null],
+    ['Rentabilidade (ROE)', x => cP(x.roe), 1, 'roe'], ['Margem líquida', x => cP(x.mrg), 1, 'mrg'],
+    ['Receita cresce (ao ano, 5 anos)', x => cP(x.rg), 1, 'rev_cagr'], ['… descontada a inflação do país', x => cP(x.rgr), 1, ''],
+    ['Lucro por ação cresce (ao ano)', x => cP(x.eg), 1, 'eps_cagr'],
+    !fin && ['Dívida líquida / EBITDA', x => cX(x.nde), -1, 'ndE'], !fin && ['Juros da dívida ÷ EBITDA (estimado)', x => cP(x.jur, 0), -1, 'jurE'],
+    !fin && ['Empresas com dívida acima de 3x', x => cP(x.hi, 0), -1, ''],
+    ['P/L', x => x.pe == null ? '—' : fmtN(x.pe, 1), -1, 'pl'], ['P/VP', x => cX(x.pb), -1, 'pvp'], ['Dividendos', x => cP(x.dy), 1, 'dy'],
+    ['Lucro rende acima dos juros do país', x => x.ey == null ? '—' : pctS(x.ey, 1).replace('%', ' p.p.'), 1, 'eyr'],
+    ['Oscilação em 1 ano', x => cP(x.vol, 0), -1, 'vol'], ['Pior queda em 1 ano', x => cS(x.dd), 1, ''],
+    ['Lucro em todos os anos com balanço', x => cP(x.lucro, 0), 1, 'nip'], ['Retorno em 12 meses (mediana)', x => cS(x.y1), 1, '']
+  ].filter(Boolean);
+  const cols = [[`Este tipo ${nm(reg)}`, A, 'me'], [`Este tipo ${nm(oth)}`, B, ''], [`Bolsa ${NM(reg) === 'Brasil' ? 'brasileira' : 'americana'}`, MA, 'm'], [`Bolsa ${NM(oth) === 'Brasil' ? 'brasileira' : 'americana'}`, MB, 'm']];
+  const tbl = `<p class="cty-cap"><b>${esc(grpName)}</b> nos dois países, a empresa e a bolsa toda</p><div class="tbl-wrap"><table class="tbl cty-tbl"><thead><tr><th></th>${C ? `<th class="r cty-co">${esc(tk)}</th>` : ''}${cols.map(c => `<th class="r ${c[2] === 'me' ? 'cty-me' : ''} ${c[2] === 'm' ? 'faint' : ''}">${c[0]}</th>`).join('')}</tr></thead><tbody>
+    ${R.map(([l, f, d, gl]) => `<tr><td${gl ? glAttr(gl, '') : ''}>${l}</td>${C ? `<td class="r num cty-co">${l === 'Empresas comparadas' ? '—' : l.startsWith('Empresas com dívida') ? (C.nde == null ? '—' : C.nde > 3 ? 'sim' : 'não') : l.startsWith('Lucro em todos') ? (me.ny >= 4 ? (me.np >= me.ny ? 'sim' : `${me.np} de ${me.ny}`) : '—') : f(C)}</td>` : ''}${cols.map(c => `<td class="r num ${c[2] === 'me' ? 'cty-me' : ''} ${c[2] === 'm' ? 'faint' : ''}">${f(c[1])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  // leitura
+  const L1 = [], ratio = ctyCost(reg, J) / (ctyCost(oth, J) || 1);
+  if (!fin) {
+    if (A.nde != null && B.nde != null) L1.push(`<li><b>Dívida:</b> em ${esc(grpName.replace(/^Setor /, 'setor ').replace(/^(\w)/, c => c.toLowerCase()))}, a empresa típica ${nm(reg)} deve ${cX(A.nde)} o EBITDA, o que consome cerca de <b>${cP(A.jur, 0)} do EBITDA em juros</b>; ${nm(oth)}, a típica deve ${cX(B.nde)}, cerca de ${cP(B.jur, 0)}. ${reg === 'BR' ? `Como a dívida custa ${fmtN(ratio, 1)}× mais aqui, ${cX(A.nde)} no Brasil pesa como ${cX(A.nde * ratio)} pesaria nos EUA.` : `Como a dívida custa ${fmtN(1 / ratio, 1)}× mais no Brasil, ${cX(A.nde)} nos EUA pesaria como ${cX(A.nde / ratio)} no Brasil.`}</li>`);
+    if (C && C.nde != null) L1.push(`<li><b>${esc(tk)}</b> deve ${cX(C.nde)} o EBITDA: <b>${cP(C.jur, 0)} do EBITDA vai para juros</b> (estimado com o custo típico ${nm(reg)}), ${C.jur > N(A.jur) * 1.2 ? '<span class="neg">mais pesado que o típico do segmento</span>' : C.jur < N(A.jur) * 0.8 ? '<span class="pos">mais leve que o típico do segmento</span>' : 'perto do típico do segmento'}${C.jur >= 50 ? '. Acima de metade do EBITDA em juros deixa pouca folga se o resultado cair' : ''}.</li>`);
+  } else L1.push(`<li><b>Dívida:</b> em ${esc(L.nome.toLowerCase())} a dívida faz parte do negócio, então a comparação de endividamento entre os países não se aplica. O que muda de um país para o outro é o juro: com a Selic em ${cP(J.selic, 2)}, o dinheiro que bancos e seguradoras aplicam rende muito mais aqui, o que ajuda a explicar ROE mais alto no Brasil.</li>`);
+  if (A.rg != null && B.rg != null) L1.push(`<li><b>Crescimento:</b> a receita cresce ${cP(A.rg)} ao ano ${nm(reg)}, mas a inflação ${reg === 'BR' ? 'brasileira' : 'americana'} foi ${cP(ctyInfl(reg, J))} ao ano: sobra <b>${cP(A.rgr)} de crescimento real</b>. ${nm(oth).replace('n', 'N')}: ${cP(B.rg)} nominal, ${cP(B.rgr)} real. ${Math.abs(N(A.rgr) - N(B.rgr)) < 1.5 ? 'Na prática, crescem parecido.' : N(A.rgr) > N(B.rgr) ? `Cresce mais de verdade ${nm(reg)}.` : `Cresce mais de verdade ${nm(oth)}.`}</li>`);
+  if (A.pe != null && B.pe != null) L1.push(`<li><b>Preço:</b> ${nm(reg)} este tipo de negócio custa ${fmtN(A.pe, 1)} vezes o lucro; ${nm(oth)}, ${fmtN(B.pe, 1)}. Parte da diferença é risco: o investidor exige ${cP(J.crp_br)} a mais por ano para ficar no Brasil, e com juro de ${cP(J.selic, 2)} o lucro futuro vale menos hoje. O lucro rende ${fmtN(Math.abs(A.ey), 1)} ponto${Math.abs(A.ey) >= 2 ? 's' : ''} ${A.ey >= 0 ? 'acima' : 'abaixo'} dos juros ${nm(reg)} e ${fmtN(Math.abs(B.ey), 1)} ponto${Math.abs(B.ey) >= 2 ? 's' : ''} ${B.ey >= 0 ? 'acima' : 'abaixo'} ${nm(oth)}.</li>`);
+  if (A.vol != null && B.vol != null) L1.push(`<li><b>Risco:</b> a ação típica oscila ${cP(A.vol, 0)} ao ano ${nm(reg)} contra ${cP(B.vol, 0)} ${nm(oth)}; a pior queda em 12 meses foi ${cS(A.dd)} e ${cS(B.dd)}. ${A.lucro != null && B.lucro != null ? `Tiveram lucro em todos os anos com balanço: ${cP(A.lucro, 0)} e ${cP(B.lucro, 0)} das empresas.` : ''}</li>`);
+  const sol = ctySolid(reg, J), mine = sol.find(x => x.sec === (me?.sec || P.sector)), pos = sol.indexOf(mine) + 1;
+  if (mine) L1.push(`<li><b>Solidez do setor ${esc(mine.sec)}:</b> ${pos}º de ${sol.length} ${nm(reg)} (nota ${fmtN(mine.sol, 1)} de 10, <span class="${ctyCls(mine.sol)}">${ctyLab(mine.sol).toLowerCase()}</span>), juntando oscilação, pior queda, lucro constante, peso dos juros e rentabilidade.</li>`);
+  return wrap(`${ctyCards(J)}<ul class="cty-lines">${L1.join('')}</ul>${tbl}
+    <p class="faint cty-note">Grupo comparado: ${esc(grpName)} (${A.n} ${nm(reg)}, ${B.n} ${nm(oth)}). Medianas das empresas negociadas. Juros da dívida estimados = dívida líquida/EBITDA × custo típico da dívida de cada país (o valor real depende de cada contrato). Crescimento real = receita descontada da inflação média de 5 anos do país. "Lucro rende acima dos juros" = 1 ÷ P/L menos a Selic ou o Treasury de 10 anos. ${esc(J.fonte_risco || '')}. Anos com lucro: até 10 no Brasil (CVM) e 4 nos EUA (SEC). Não é recomendação.</p>`);
+}
+const _tabSetorV949 = tabSetor;
+tabSetor = function () {
+  const h = _tabSetorV949.apply(this, arguments); const i = h.indexOf('id="sev-panel"'); if (i < 0) return h;
+  const j = h.indexOf('</section>', i); if (j < 0) return h;
+  return h.slice(0, j + 10) + ctyPanel(normSym(S.fl.sym)) + h.slice(j + 10);
+};
+
+/* ---------- 2) Setores: quão sólido é cada setor ---------- */
+function csolPanel() {
+  if (!S.cty) setTimeout(ctyLoad, 0);
+  const wrap = b => `<section class="panel csol-panel" id="csol-panel"><div class="panel-h" style="flex-wrap:wrap;gap:8px"><h3 style="margin:0;margin-right:auto">Quão sólido é cada setor ${S.sf.region === 'US' ? 'nos EUA' : 'no Brasil'}</h3><span class="sub">com o mesmo setor no outro país</span></div>${b}</section>`;
+  if (!S.cty || S.cty.loading) return wrap('<div class="skel" style="height:220px"></div>');
+  if (S.cty.erro) return wrap(`<p class="faint">${esc(S.cty.erro)}</p>`);
+  const {J} = S.cty, reg = S.sf.region === 'US' ? 'US' : 'BR', oth = reg === 'BR' ? 'US' : 'BR';
+  const A = ctySolid(reg, J), B = ctySolid(oth, J), map = reg === 'BR' ? CTY_SEC : CTY_SEC_R, sel = (S.sf.path || [])[0];
+  const rows = A.map((x, i) => { const y = B.find(b => b.sec === map[x.sec]); return `<tr class="${x.sec === sel ? 'sev-me' : ''}"><td><span class="cty-rk">${i + 1}º</span> <button type="button" class="sf-lnk" data-sf-open="${esc(JSON.stringify([x.sec]))}">${esc(x.sec)}</button></td>
+    <td class="r"><b class="num ${ctyCls(x.sol)}">${fmtN(x.sol, 1)}</b> <span class="faint" style="font-size:.74rem">${ctyLab(x.sol)}</span></td>
+    <td class="r num">${cP(x.vol, 0)}</td><td class="r num">${cS(x.dd)}</td><td class="r num">${cP(x.lucro, 0)}</td><td class="r num">${cX(x.nde)}</td><td class="r num">${cP(x.jur, 0)}</td><td class="r num">${cP(x.roe)}</td><td class="r num">${cP(x.rgr)}</td><td class="r num">${x.pe == null ? '—' : fmtN(x.pe, 1)}</td>
+    <td class="r faint">${y ? `${esc(y.sec)}: <b class="num ${ctyCls(y.sol)}">${fmtN(y.sol, 1)}</b> · juros ${cP(y.jur, 0)} · P/L ${y.pe == null ? '—' : fmtN(y.pe, 1)}` : '—'}</td></tr>`; }).join('');
+  const MA = ctyStats(S.cty.rows.filter(r => r.r === reg), reg, J), MB = ctyStats(S.cty.rows.filter(r => r.r === oth), oth, J);
+  const lead = `<p class="cty-lead">A empresa típica da bolsa ${reg === 'BR' ? 'brasileira' : 'americana'} oscila ${cP(MA.vol, 0)} ao ano, deve ${cX(MA.nde)} o EBITDA (≈${cP(MA.jur, 0)} dele em juros) e custa ${fmtN(MA.pe, 1)} vezes o lucro; ${reg === 'BR' ? 'nos EUA' : 'no Brasil'}: ${cP(MB.vol, 0)}, ${cX(MB.nde)} (≈${cP(MB.jur, 0)} em juros) e ${fmtN(MB.pe, 1)} vezes. A nota de solidez compara os setores dentro do mesmo país; a última coluna mostra o mesmo setor no outro país, na escala de lá.</p>`;
+  return wrap(`${ctyCards(J)}${lead}<div class="tbl-wrap"><table class="tbl cty-tbl"><thead><tr><th>Setor</th><th class="r">Solidez (0–10)</th><th class="r">Oscilação 1 ano</th><th class="r">Pior queda</th><th class="r">Lucro todo ano</th><th class="r">Dívida/EBITDA</th><th class="r">Juros ÷ EBITDA</th><th class="r">ROE</th><th class="r">Cresce real</th><th class="r">P/L</th><th class="r">${reg === 'BR' ? 'Nos EUA' : 'No Brasil'}</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="faint cty-note">Solidez: posição do setor entre os setores do país em oscilação e pior queda das ações em 1 ano, empresas com lucro em todos os anos, juros da dívida ÷ EBITDA (dívida × custo típico do país: ${cP(J.divida_br)} no Brasil, ${cP(J.divida_us)} nos EUA) e ROE. Medianas das empresas negociadas; crescimento real descontado da inflação de 5 anos (IPCA ${cP(J.ipca5)}, CPI ${cP(J.cpi5)}). Não é recomendação.</p>`);
+}
+const _vSetoresV949 = vSetores;
+vSetores = function () {
+  const h = _vSetoresV949.apply(this, arguments); if (!/class="view first/.test(h) || (S.sf.path || []).length > 1) return h;
+  const i = h.indexOf('id="pr-panel"'); if (i < 0) return h + csolPanel();
+  const j = h.indexOf('</section>', i); return j < 0 ? h + csolPanel() : h.slice(0, j + 10) + csolPanel() + h.slice(j + 10);
+};
+
+/* ---------- 3) comparação lado a lado: juros ÷ EBITDA e faixas por país ---------- */
+LM.jurE = {l: 'Juros da dívida ÷ EBITDA (estimado)', t: 'p', d: -1, gl: 'jurE'};
+GL.jurE = {n: 'Juros da dívida sobre o EBITDA (estimado)', f: 'Dívida líquida ÷ EBITDA × custo típico da dívida no país', o: 'Quanto do resultado operacional vai embora pagando juros, com o custo de dívida normal de cada país.', p: 'A mesma dívida pesa muito mais no Brasil, onde o juro é bem maior que nos EUA. Por isso 3x o EBITDA aqui não é igual a 3x lá.', ex: 'Dívida de 3x o EBITDA a 15,5% ao ano: 46% do EBITDA vai para juros. A 6,5%, seriam 19%.', b: 'Até 20% a 25%.', r: 'Acima de 40% a 50%: pouca folga se o resultado cair.'};
+GL.eyr = {n: 'Lucro acima dos juros do país', f: '1 ÷ P/L − juro sem risco (Selic no Brasil, Treasury de 10 anos nos EUA)', o: 'Quanto o lucro da empresa rende por ano sobre o preço, a mais do que a renda fixa sem risco do mesmo país.', p: 'Se for negativo, o lucro de hoje rende menos que a renda fixa: o investidor está apostando em crescimento.', ex: 'P/L de 8 rende 12,5% ao ano; com Selic de 13,75%, fica 1,25 ponto abaixo.', b: 'Positivo e acima do típico do país.', r: 'Muito negativo sem crescimento que justifique.'};
+GL.vol = {n: 'Oscilação em 1 ano', f: 'Desvio-padrão das variações semanais × √52', o: 'Quanto o preço da ação costuma balançar num ano.', p: 'Mostra o risco do caminho: ações que oscilam muito exigem estômago e podem cair forte na hora errada.', ex: 'Oscilação de 30% quer dizer que, num ano normal, o preço pode ficar uns 30% acima ou abaixo de onde começou.', b: 'Abaixo da mediana do país.', r: 'Muito acima: preço instável.'};
+LENS.forEach(L => { if (L.core.some(c => c[0] === 'ndE') && !L.core.some(c => c[0] === 'jurE')) { const i = L.core.findIndex(c => c[0] === 'ndE'); L.core.splice(i + 1, 0, ['jurE', 2, 25, 45, 'Mostra quanto do EBITDA vai para juros com o custo de dívida do país da empresa.']); } });
+const _lensCalcV949 = lensCalc;
+lensCalc = function (sym, peer) {
+  const m = _lensCalcV949.apply(this, arguments); if (!m) return m;
+  const J = S.cty && S.cty.J; const c = J ? ctyCost(isBR(sym) ? 'BR' : 'US', J) : (isBR(sym) ? 15.5 : 6.5);
+  m.jurE = m.ndE != null ? Math.max(0, m.ndE) * c : null; return m;
+};
+const _cmpHtmlV949 = cmpHtml;
+cmpHtml = function (peers, sym) {
+  if (!S.cty) setTimeout(ctyLoad, 0);
+  if (isBR(sym)) return _cmpHtmlV949.apply(this, arguments);
+  // empresa americana: dívida tolera mais (juro menor) e a bolsa é mais cara (P/L típico maior)
+  const P = S.dz.peers?.[sym] || {}, me = peers.find(p => p.me || p.symbol === sym), L = lensFor(P.segment || P.industry || me?.industry, P.subsector, P.sector || me?.sector);
+  const J = S.cty?.J, rows = S.cty?.rows || [];
+  const peBR = ctyMed(rows.filter(r => r.r === 'BR').map(r => r.pe)), peUS = ctyMed(rows.filter(r => r.r === 'US').map(r => r.pe));
+  const fv = peBR && peUS ? Math.min(2.5, Math.max(1, peUS / peBR)) : 1.8, fd = J ? Math.min(1.6, Math.sqrt(ctyCost('BR', J) / ctyCost('US', J))) : 1.5;
+  const VAL = ['pl', 'pvp', 'ev', 'evebit', 'psr'], DEBT = ['ndE', 'ndEq', 'ndNi'], save = L.core.map(c => [c[2], c[3]]);
+  L.core.forEach(c => { const f = VAL.includes(c[0]) ? fv : DEBT.includes(c[0]) ? fd : c[0] === 'dy' ? 0.5 : 1; if (f !== 1 && c[2] != null) { c[2] = +(c[2] * f).toFixed(2); c[3] = +(c[3] * f).toFixed(2); } });
+  let h; try { h = _cmpHtmlV949.apply(this, arguments); } finally { L.core.forEach((c, i) => { c[2] = save[i][0]; c[3] = save[i][1]; }); }
+  return h.replace('<p class="lens-nota">', `<p class="lens-skip faint"><b>Faixas ajustadas para empresa americana:</b> a bolsa dos EUA paga em média ${fmtN(fv, 1)}× mais pelo lucro que a brasileira, a dívida custa bem menos (dívida tolera ${fmtN(fd, 1)}× mais) e os dividendos são menores (faixa pela metade).</p><p class="lens-nota">`);
+};
+</script>
+<style>
+.cty-panel,.csol-panel{margin:0 0 16px}
+.cty-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin:2px 0 12px}
+.cty-card{padding:10px 12px;border-radius:12px;background:var(--surface-2);display:flex;flex-direction:column;gap:4px;font-size:.8rem}
+.cty-two{display:flex;gap:14px;flex-wrap:wrap}.cty-two span{display:inline-flex;align-items:baseline;gap:6px}.cty-two b{font-size:1.05rem}
+.cty-f{font-style:normal;font-size:.64rem;font-weight:800;padding:1px 5px;border-radius:5px;background:color-mix(in srgb,var(--brl,#e0a43a) 25%,transparent);color:var(--brl,#e0a43a)}
+.cty-f.us{background:color-mix(in srgb,var(--usd,#5aa0ff) 25%,transparent);color:var(--usd,#5aa0ff)}
+.cty-card small{font-size:.7rem;line-height:1.35}
+.cty-lines{margin:4px 0 12px;padding-left:18px;color:var(--ink-2);font-size:.9rem;line-height:1.55}.cty-lines li{margin:4px 0}
+.cty-lead{margin:0 0 10px;color:var(--ink-2);font-size:.88rem;max-width:100ch}
+.cty-tbl td,.cty-tbl th{white-space:nowrap}.cty-tbl th.cty-me,.cty-tbl td.cty-me{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.cty-tbl td.cty-co,.cty-tbl th.cty-co{font-weight:700}
+.cty-rk{display:inline-block;min-width:26px;color:var(--ink-3);font-weight:700}
+.cty-cap{margin:4px 0 6px;font-size:.86rem;color:var(--ink-2)}
+.cty-note{font-size:.72rem;margin:8px 0 0;max-width:110ch}
+@media (max-width:760px){.cty-cards{grid-template-columns:1fr 1fr}.cty-card small{display:none}}
+</style>
