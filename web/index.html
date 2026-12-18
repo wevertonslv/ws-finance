@@ -15326,7 +15326,7 @@ heroHtml = function () {
 /* ---------- 2) os mestres ---------- */
 const MST = [
   {id: 'buffett', nome: 'Warren Buffett', ideia: 'Negócio excelente, previsível e pouco endividado, comprado a preço justo e mantido por muitos anos.',
-    quem: 'Comandou a Berkshire Hathaway por 60 anos (1965 a 2025). Aluno de Graham, mudou o foco de "ações baratas" para "empresas maravilhosas a preço justo", sob influência de Charlie Munger.',
+    quem: 'Comandou a Berkshire Hathaway de 1965 até passar o cargo de CEO a Greg Abel em 2026; morreu em dezembro de 2026, aos 96 anos. Aluno de Graham, mudou o foco de "ações baratas" para "empresas maravilhosas a preço justo", sob influência de Charlie Munger.',
     como: 'Procura empresas que rendem muito sobre o capital por muitos anos (o "fosso" que protege da concorrência), com lucro estável, pouca dívida e caixa de verdade. Paga um preço razoável e não tem pressa de vender.',
     cuidado: 'Os números mostram o resultado do fosso, não o fosso em si. Pergunte: por que um concorrente não consegue tirar esses clientes?', bib: ['s_cartas', 's_cnbc', 'b_hagstrom', 'a_buffett_b3'], pais: 'EUA'},
   {id: 'graham', nome: 'Benjamin Graham', ideia: 'Margem de segurança: só comprar empresa grande, sólida e barata, com histórico longo de lucro e dividendos.',
@@ -15828,4 +15828,252 @@ glCard = function (k, now) {
 .gl-x{position:absolute;top:6px;right:6px;width:26px;height:26px;border:0;border-radius:8px;background:transparent;color:var(--ink-3);cursor:pointer;display:grid;place-items:center}
 body.gl-pinned .gl-card:not(.gl-pin){display:none}
 @media (max-width:760px){.bib-it{grid-template-columns:30px minmax(0,1fr)}.bib-side{grid-column:1/-1;flex-direction:row;min-width:0}.bib-side>*{flex:1}.mst-intro{grid-template-columns:1fr}.mst-intro .mst-acts{flex-direction:row}}
+</style>
+<script>
+/* ================= v9.51: a visão de cada mestre sobre a empresa (além do cálculo) =================
+   1) Retrato de cada investidor: monograma, anos de vida, país, o que construiu, obras e as perguntas que ele fazia.
+      Fotos não entram na plataforma (direitos de imagem); o link "Ver na Wikipédia" leva às fotos e à biografia completa.
+   2) "Ler a visão de X sobre a empresa": a IA aplica o método do investidor à empresa com os números da plataforma, os testes do cartão,
+      a memória da empresa e notícias recentes, e explica o veredito provável, o porquê de cada número, o que o número não mostra,
+      a que preço ficaria interessante e o que acompanhar. Guardada no dossiê (dossier_notes, kind 'mestre'); "Refazer" pede de novo.
+   3) Novos mestres só de visão: Charlie Munger, John Templeton e Howard Marks. ETFs também têm visão (Buffett, Bogle, Graham, Marks, Templeton, Lynch). */
+
+const MST_BIO = {
+  buffett: {ini: 'WB', anos: '1930–2026', pais: 'EUA · Omaha, Nebraska', wiki: 'Warren Buffett',
+    vida: 'Nasceu em Omaha em 30 de agosto de 1930 e comprou a primeira ação aos 11 anos. Estudou com Benjamin Graham na Universidade Columbia e trabalhou na empresa dele. Em 1965 assumiu o controle da Berkshire Hathaway, uma tecelagem em declínio, e a transformou num dos maiores conglomerados do mundo, com seguradoras (GEICO), uma ferrovia (BNSF), energia e participações em Coca-Cola, American Express e Apple. Deixou o cargo de CEO para Greg Abel em 1º de janeiro de 2026, a presidência do conselho em setembro de 2026, e morreu em 1º de dezembro de 2026, aos 96 anos.',
+    feitos: ['Mais de 60 anos à frente da Berkshire, com as cartas anuais aos acionistas lidas no mundo todo', 'Mudou o value investing de "ação barata" para "empresa excelente a preço justo", com Charlie Munger', 'Doou a maior parte da fortuna e propôs, com Bill Gates, que bilionários doassem a maioria do que têm'],
+    obras: ['Cartas aos acionistas da Berkshire (desde 1965)', 'Reuniões anuais em Omaha, gravadas desde 1994'],
+    pergunta: ['Eu entendo como esta empresa ganha dinheiro?', 'O que protege esse lucro da concorrência daqui a 10 ou 20 anos?', 'A gestão é competente, honesta e pensa como dona?', 'O preço é razoável para o que a empresa vai gerar de caixa?'],
+    estilo: 'Compra negócios que entende, com vantagem competitiva durável (o "fosso": marca, custo baixo, rede, troca difícil para o cliente), retorno alto sobre o capital por muitos anos, pouca dívida, lucro que vira caixa, gestão honesta que aloca bem o capital (recompras abaixo do valor, aquisições sensatas) e preço razoável. Pensa como dono do negócio inteiro e por décadas. Evita o que não entende, setores que mudam rápido demais, empresas que precisam de muito capital para crescer e gestão que dilui os sócios. Para a maioria das pessoas, recomendava um fundo de índice barato do S&P 500.'},
+  graham: {ini: 'BG', anos: '1894–1976', pais: 'Reino Unido e EUA · nasceu em Londres', wiki: 'Benjamin Graham',
+    vida: 'Nasceu em Londres e cresceu em Nova York, onde a família perdeu quase tudo. Formou-se na Universidade Columbia, onde depois lecionou por décadas, e quase quebrou na crise de 1929, o que moldou a obsessão dele por segurança. Comandou o fundo Graham-Newman e teve Warren Buffett como aluno e funcionário.',
+    feitos: ['Considerado o pai da análise fundamentalista e do value investing', 'Criou as ideias do "Sr. Mercado" e da margem de segurança', 'Escreveu, com David Dodd, "Security Analysis" (1934), base dos cursos de análise até hoje'],
+    obras: ['Security Analysis (1934, com David Dodd)', 'O Investidor Inteligente (1949)'],
+    pergunta: ['A empresa é grande e financeiramente forte o bastante para atravessar uma crise?', 'Teve lucro e pagou dividendos em todos os anos difíceis?', 'O preço deixa uma margem de segurança se eu estiver errado?', 'Estou investindo ou especulando?'],
+    estilo: 'Separa investimento (análise que promete segurança do capital e retorno adequado) de especulação. O investidor defensivo só compra empresas grandes, com finanças sólidas, lucro em todos os últimos 10 anos, dividendos por 20 anos, lucro crescendo e preço moderado (P/L até 15 e P/L × P/VP até 22,5), com diversificação. O preço de mercado é um sócio de humor instável (o Sr. Mercado): use as oscilações a seu favor, não deixe que mandem em você. Desconfia de crescimento caro e de projeções otimistas.'},
+  lynch: {ini: 'PL', anos: 'nasceu em 1944', pais: 'EUA · Newton, Massachusetts', wiki: 'Peter Lynch',
+    vida: 'Foi carregador de tacos de golfe de executivos da Fidelity quando jovem, o que abriu as portas para um estágio na empresa, onde entrou em 1969. Geriu o fundo Magellan de 1977 a 1990, que cresceu de cerca de US$ 20 milhões para US$ 14 bilhões e rendeu em média 29% ao ano. Aposentou-se da gestão aos 46 anos e segue como vice-presidente do conselho da Fidelity Management & Research e na filantropia.',
+    feitos: ['Um dos gestores de fundos mais bem-sucedidos da história', 'Popularizou o PEG e a ideia de "investir no que você conhece"', 'Mostrou que o pequeno investidor pode achar boas empresas antes de Wall Street'],
+    obras: ['O jeito Peter Lynch de investir (One Up on Wall Street, 1989)', 'Beating the Street (1993)'],
+    pergunta: ['Consigo explicar em dois minutos por que tenho esta ação?', 'Em qual dos seis tipos ela se encaixa e o que isso exige?', 'O preço é justo para o crescimento do lucro?', 'A história da empresa ainda está de pé?'],
+    estilo: 'Começa pelo que vê no dia a dia (produtos, lojas, serviços que as pessoas adoram) e depois faz a lição de casa nos números. Classifica a empresa em seis tipos: crescimento lento, robusta, crescimento rápido, cíclica, recuperação e ativo escondido, e cobra coisas diferentes de cada uma. Gosta de PEG até 1 (P/L igual ou menor que o crescimento do lucro), balanço folgado, empresa sem graça ou desprezada, recompra de ações e gente de dentro comprando. Foge de "a próxima Apple", de crescimento rápido demais para durar e de diversificação em negócios que a empresa não entende.'},
+  greenblatt: {ini: 'JG', anos: 'nasceu em 1957', pais: 'EUA · Nova York', wiki: 'Joel Greenblatt',
+    vida: 'Fundou a Gotham Capital em 1985, um dos fundos de maior retorno de Wall Street por duas décadas, e é professor na Universidade Columbia. Quis mostrar que um método simples e disciplinado, aplicado com paciência, bate a maioria dos profissionais.',
+    feitos: ['Criou a Fórmula Mágica, testada em vários países', 'Ensina "investimento em situações especiais" (cisões, reestruturações)', 'Escreveu um dos livros de investimento mais didáticos já publicados'],
+    obras: ['You Can Be a Stock Market Genius (1997)', 'A Fórmula Mágica de Joel Greenblatt para Bater o Mercado de Ações (2005)'],
+    pergunta: ['Quanto a empresa lucra sobre o capital que usa no negócio?', 'Quanto ela lucra em relação ao preço da empresa inteira, com a dívida?', 'Tenho paciência para seguir o método por 3 a 5 anos, inclusive nos anos ruins?'],
+    estilo: 'Compra empresas boas (alto retorno sobre o capital tangível: EBIT ÷ capital de giro + ativos fixos) e baratas (alto EBIT ÷ valor da firma), juntas num ranking, numa carteira de 20 a 30 ações mantidas por um ano cada. Exclui financeiras e utilities. Sabe que a fórmula perde do mercado por anos seguidos e que é justamente por isso que continua funcionando: pouca gente aguenta.'},
+  piotroski: {ini: 'JP', anos: 'acadêmico', pais: 'EUA', wiki: 'Joseph Piotroski',
+    vida: 'Professor de contabilidade, hoje na Universidade Stanford. Em 2000, quando estava na Universidade de Chicago, publicou o estudo que mostrou que, entre as ações baratas (P/VP baixo), nove sinais simples do balanço separavam as que iam melhorar das que iam afundar.',
+    feitos: ['Criou o F-Score, usado em filtros de ações no mundo todo', 'Mostrou que o balanço publicado já contém sinais que o mercado demora a precificar'],
+    obras: ['Value Investing: The Use of Historical Financial Statement Information to Separate Winners from Losers (Journal of Accounting Research, 2000)'],
+    pergunta: ['A empresa barata está melhorando ou piorando?', 'O lucro vira caixa?', 'A dívida e o número de ações estão subindo ou caindo?'],
+    estilo: 'Não tenta adivinhar o futuro: compara o último balanço com o anterior em rentabilidade, caixa, qualidade do lucro, dívida, liquidez, emissão de ações, margem e giro. Funciona melhor em ações baratas e esquecidas. Nota 8 ou 9 é sinal de empresa em recuperação; 0 a 2, de armadilha de valor.'},
+  bazin: {ini: 'DB', anos: 'escreveu em 1992', pais: 'Brasil', wiki: 'Décio Bazin',
+    vida: 'Jornalista e investidor brasileiro que trabalhou como corretor desde os anos 1960. Resumiu décadas de bolsa num livro curto sobre viver de dividendos, recomendado por Luiz Barsi.',
+    feitos: ['Criou o preço-teto de 6%, usado até hoje em sites e planilhas brasileiras', 'Mostrou que renda constante é mais importante que valorização rápida'],
+    obras: ['Faça Fortuna com Ações, Antes que Seja Tarde (1992)'],
+    pergunta: ['A empresa paga pelo menos 6% ao ano de forma constante?', 'A dívida está sob controle?', 'Há alguma notícia ruim que possa cortar o dividendo?'],
+    estilo: 'Só ações que paguem 6% ou mais em dividendos (média, não um ano), de empresas pouco endividadas e sem escândalos. Compra quando o mercado está pessimista e vende na euforia. Preço-teto = dividendo médio ÷ 6%.'},
+  barsi: {ini: 'LB', anos: 'nasceu em 1939', pais: 'Brasil · São Paulo', wiki: 'Luiz Barsi',
+    vida: 'Nasceu em São Paulo em 10 de março de 1939, filho de imigrantes, e trabalhou desde criança como engraxate e vendedor. Fez curso técnico de contabilidade, formou-se em Direito e Economia e trabalhou como analista, auditor e jornalista de economia. Nos anos 1970 começou a montar a "carteira previdenciária" e se tornou o maior investidor pessoa física da bolsa brasileira.',
+    feitos: ['Maior investidor individual da B3, com participações relevantes em empresas que mantém há décadas', 'Popularizou no Brasil a ideia de aposentadoria pelos dividendos', 'Teses dos setores perenes (bancos, energia, saneamento, seguros, telecom)'],
+    obras: ['Entrevistas e o projeto "Ações Garantem o Futuro", da filha Louise Barsi'],
+    pergunta: ['A empresa está num setor que a economia nunca vai deixar de usar?', 'Paga dividendos bons e constantes?', 'Estou comprando perto ou abaixo do patrimônio?', 'Eu ficaria com ela por 30 anos reinvestindo os dividendos?'],
+    estilo: 'Quer ser "pequeno dono" de empresas perenes e resilientes que pagam bons dividendos, compradas baratas (preço-teto de 6%, perto do valor patrimonial), e não vende: reinveste os proventos. Evita cíclicas, varejo e construção. Gosta de crise, porque é quando compra mais barato.'},
+  fisher: {ini: 'PF', anos: '1907–2004', pais: 'EUA · San Francisco', wiki: 'Philip Fisher',
+    vida: 'Fundou a gestora Fisher & Co. em 1931, em plena Grande Depressão, e geriu dinheiro por mais de 70 anos. Ficou famoso por segurar por décadas as poucas empresas excepcionais que encontrava. Seu filho, Ken Fisher, também se tornou gestor.',
+    feitos: ['Pioneiro da análise qualitativa e do "scuttlebutt" (conversar com clientes, fornecedores e concorrentes)', 'Grande influência sobre Buffett, que se dizia 85% Graham e 15% Fisher'],
+    obras: ['Ações comuns, lucros extraordinários (1958)', 'Investidores conservadores dormem tranquilos (1975)'],
+    pergunta: ['A empresa tem produtos com mercado para crescer por vários anos?', 'A gestão investe em pesquisa e sabe vender?', 'As margens são melhores que as dos concorrentes?', 'A gestão fala dos problemas com a mesma franqueza que das vitórias?'],
+    estilo: 'Procura poucas empresas extraordinárias e fica com elas por muito tempo. Os 15 pontos olham crescimento de vendas por anos, pesquisa e desenvolvimento, força de vendas, margens altas e sustentáveis, relação com funcionários, profundidade da gestão, controle de custos, vantagens do negócio, crescimento sem diluir os sócios e integridade. Acredita que o maior risco é não entender o negócio, não a oscilação da ação.'},
+  bogle: {ini: 'JB', anos: '1929–2019', pais: 'EUA · Nova Jersey', wiki: 'John C. Bogle',
+    vida: 'Fundou a Vanguard em 1975 e, no ano seguinte, lançou o primeiro fundo de índice aberto ao pequeno investidor, ridicularizado na época como "a loucura do Bogle". A Vanguard virou uma das maiores gestoras do mundo, e os fundos de índice baratos mudaram a forma como as pessoas investem.',
+    feitos: ['Criou o fundo de índice para o pequeno investidor', 'Derrubou os custos dos fundos no mundo todo', 'Inspirou a comunidade Bogleheads'],
+    obras: ['O investidor de bom senso (The Little Book of Common Sense Investing)', 'Common Sense on Mutual Funds'],
+    pergunta: ['Quanto isto me custa por ano?', 'Por que eu acharia a agulha em vez de comprar o palheiro inteiro?', 'Consigo ficar parado nas quedas?'],
+    estilo: 'Para a maioria, é inútil tentar escolher ações ou gestores: depois dos custos, a média perde para o índice. Compre o mercado inteiro com o menor custo possível, diversifique, reinvista e não mexa. Desconfia de produtos da moda, giro alto e taxas.'},
+  munger: {ini: 'CM', anos: '1924–2023', pais: 'EUA · Omaha, Nebraska', wiki: 'Charlie Munger',
+    vida: 'Advogado de formação, foi sócio de Warren Buffett na Berkshire Hathaway por quase 60 anos como vice-presidente do conselho. Convenceu Buffett a trocar as "bitucas de cigarro" baratas por empresas excelentes. Morreu em novembro de 2023, aos 99 anos.',
+    feitos: ['Levou Buffett a comprar empresas de qualidade, como a See\'s Candies', 'Criou a ideia de pensar com "modelos mentais" de várias áreas', 'Presidiu a Daily Journal e a Wesco'],
+    obras: ['Poor Charlie\'s Almanack (discursos reunidos)', 'Cartas da Wesco aos acionistas'],
+    pergunta: ['Esta é uma empresa maravilhosa ou só uma barata?', 'O que faria esta empresa fracassar? (pensar ao contrário)', 'Os incentivos da gestão estão alinhados com os sócios?', 'Está dentro do meu círculo de competência?'],
+    estilo: 'Prefere uma empresa maravilhosa a preço justo a uma empresa justa a preço maravilhoso. Pensa ao contrário (o que levaria ao fracasso?), olha incentivos, evita alavancagem e modismos, concentra em poucas ideias muito boas e tem paciência para esperar. Gosta de negócios simples com vantagem durável e gestão íntegra.'},
+  templeton: {ini: 'JT', anos: '1912–2008', pais: 'EUA e Bahamas · nasceu no Tennessee', wiki: 'John Templeton',
+    vida: 'Em 1939, com a Segunda Guerra começando, pegou dinheiro emprestado e comprou cerca de 100 ações americanas que custavam menos de um dólar; quase todas deram lucro. Criou o Templeton Growth Fund em 1954 e foi um dos primeiros a procurar ações baratas no mundo inteiro, inclusive no Japão dos anos 1960. Ficou também conhecido pela filantropia.',
+    feitos: ['Pioneiro do investimento global', 'Símbolo do investidor que compra no pessimismo máximo', 'Criou a Fundação John Templeton'],
+    obras: ['Princípios e entrevistas reunidos em livros sobre o método dele'],
+    pergunta: ['O mercado está pessimista demais com esta empresa ou este país?', 'Existe algo parecido mais barato em outro lugar do mundo?', 'Estou comprando porque todo mundo está comprando?'],
+    estilo: 'Compra quando os outros estão vendendo em desespero e vende quando estão eufóricos. Procura o mundo inteiro pela ação mais barata em relação ao que vale, compara empresas parecidas em países diferentes e diversifica. Para ele, a frase mais cara do investimento é "desta vez é diferente".'},
+  marks: {ini: 'HM', anos: 'nasceu em 1946', pais: 'EUA · Nova York', wiki: 'Howard Marks',
+    vida: 'Cofundador e copresidente da Oaktree Capital, gestora especializada em crédito e em empresas em dificuldade. Desde outubro de 1990 escreve memorandos aos clientes que se tornaram leitura obrigatória em Wall Street, inclusive para Buffett.',
+    feitos: ['Um dos maiores investidores em crédito de alto risco e empresas em recuperação', 'Os memorandos da Oaktree, lidos no mundo todo', 'Popularizou o "pensamento de segundo nível"'],
+    obras: ['O mais importante para o investidor (2011)', 'Dominando o ciclo de mercado (2018)', 'Memorandos da Oaktree (desde 1990)'],
+    pergunta: ['O que o mercado já espera desta empresa, e o que eu sei que é diferente?', 'Em que ponto do ciclo estamos?', 'O que pode dar errado, e quanto eu perco se der?', 'O preço compensa o risco?'],
+    estilo: 'Pensa em segundo nível: não basta a empresa ser boa, o preço tem que ser bom em relação ao que todos já sabem. Risco é a chance de perder dinheiro de forma permanente, não a oscilação. Olha onde estamos no ciclo (euforia ou medo), prefere evitar perdas a buscar o máximo de ganho e desconfia de consenso e de ativos "que não podem dar errado".'}
+};
+MST.push(
+  {id: 'munger', nome: 'Charlie Munger', ideia: 'Empresa maravilhosa a preço justo, pensada ao contrário: o que faria este negócio fracassar?', quem: 'Sócio de Buffett na Berkshire por quase 60 anos.', como: MST_BIO.munger.estilo, cuidado: 'Visão escrita pela IA a partir do método; não há régua numérica própria.', bib: ['s_cartas', 'b_marks'], pais: 'EUA', soVisao: true},
+  {id: 'templeton', nome: 'John Templeton', ideia: 'Comprar no pessimismo máximo, procurando a ação mais barata no mundo inteiro.', quem: 'Pioneiro do investimento global.', como: MST_BIO.templeton.estilo, cuidado: 'Visão escrita pela IA a partir do método; não há régua numérica própria.', bib: ['b_marks'], pais: 'EUA', soVisao: true},
+  {id: 'marks', nome: 'Howard Marks', ideia: 'Pensamento de segundo nível: o que o mercado já espera, onde estamos no ciclo e quanto se perde se der errado.', quem: 'Cofundador da Oaktree Capital.', como: MST_BIO.marks.estilo, cuidado: 'Visão escrita pela IA a partir do método; não há régua numérica própria.', bib: ['b_marks'], pais: 'EUA', soVisao: true}
+);
+Object.assign(BIB_T, {munger: 'Munger', templeton: 'Templeton', marks: 'Howard Marks'});
+BIB.find(b => b.id === 'b_marks')?.tp.push('marks');
+
+const wikiUrl = q => 'https://pt.wikipedia.org/w/index.php?search=' + encodeURIComponent(q);
+function mstPortrait(id, full) {
+  const B = MST_BIO[id], M = mstById(id); if (!B || !M) return '';
+  return `<div class="mp ${full ? 'mp-full' : ''}"><div class="mp-seal" aria-hidden="true"><span>${esc(B.ini)}</span></div><div class="mp-bd">
+    <div class="mp-h"><b>${esc(M.nome)}</b><span class="faint">${esc(B.anos)} · ${esc(B.pais)}</span></div>
+    <p>${esc(B.vida)}</p>
+    ${full ? `<div class="mp-cols"><div><h5>O que construiu</h5><ul>${B.feitos.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div><div><h5>Obras</h5><ul>${B.obras.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div><div><h5>As perguntas que ele fazia</h5><ul>${B.pergunta.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></div>` : `<details class="mp-more"><summary>O que construiu e as perguntas que ele fazia</summary><ul>${B.feitos.map(x => `<li>${esc(x)}</li>`).join('')}</ul><p class="faint" style="margin:6px 0 2px"><b>Obras:</b> ${esc(B.obras.join('; '))}</p><p class="faint" style="margin:6px 0 2px"><b>Perguntas:</b> ${esc(B.pergunta.join(' '))}</p></details>`}
+    <a class="mp-wiki" href="${wikiUrl(B.wiki)}" target="_blank" rel="noopener">${ic('globe')}Fotos e biografia completa na Wikipédia</a></div></div>`;
+}
+
+/* ---------- a visão da IA ---------- */
+S.mv = S.mv || {busy: {}, live: {}};
+const mvNotes = sym => (S.fl.dos?.notes || []).filter(n => n.symbol === sym && n.kind === 'mestre');
+const mvSaved = (sym, id) => mvNotes(sym).filter(n => n.title === 'Visão de ' + mstById(id)?.nome).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+const _tabAnaliseV951 = tabAnalise;
+tabAnalise = function () {
+  if (S.fl.tab === 'mestres') return _tabAnaliseV951.apply(this, arguments);
+  const all = S.fl.dos?.notes; if (all) S.fl.dos.notes = all.filter(n => n.kind !== 'mestre');
+  try { return _tabAnaliseV951.apply(this, arguments); } finally { if (all) S.fl.dos.notes = all; }
+};
+function mvBox(id, sym, r) {
+  const M = mstById(id), B = MST_BIO[id]; if (!B) return '';
+  const nm = shortName(r?.name || S.dz?.ctx?.name || sym.replace('.SA', '')), sv = mvSaved(sym, id), live = S.mv.live[sym + '|' + id], busy = S.mv.busy[sym + '|' + id];
+  const can = !!DB.sample;
+  const btn = `<button class="btn sm ${sv ? '' : 'primary'}" data-mv="${id}" ${busy || !can ? 'disabled' : ''} ${!can ? 'title="A visão usa a IA: abra a plataforma dentro do Claude ou ligue o Gemini em Ajustes"' : ''}>${ic('spark')}${busy ? 'Pensando como ' + esc(M.nome.split(' ').pop()) + '…' : sv ? 'Refazer a visão' : `Ler a visão de ${esc(M.nome.split(' ').pop())} sobre ${esc(nm)}`}</button>`;
+  const body = live ? `<div class="ai-out mv-out">${md(live)}</div>` : sv ? `<div class="ai-out mv-out">${md(sv.body || '')}</div><p class="faint mv-when">Escrita em ${new Date(sv.created_at).toLocaleDateString('pt-BR')} com os números daquele dia.</p>` : `<p class="mv-hint">A IA aplica o método de ${esc(M.nome)} a ${esc(nm)}: veredito provável, por que cada número deu o que deu, o que os números não mostram (com notícias recentes), a que preço ficaria interessante e o que acompanhar.${!can ? ' Disponível com a plataforma aberta dentro do Claude ou com o Gemini ligado.' : ''}</p>`;
+  return `<div class="mvz" id="mv-${id}"><div class="mv-h"><h5>${ic('spark')}A visão de ${esc(M.nome)}</h5>${btn}</div>${body}</div>`;
+}
+function mvPaint(id) { const el = document.getElementById('mv-' + id); if (!el) return; const sym = normSym(S.fl.sym), t = document.createElement('div'); t.innerHTML = mvBox(id, sym, dzMeRow(sym)); el.replaceWith(t.firstElementChild); }
+function mvData(id, sym, r) {
+  const L = S.lens?.[sym], m = L?.ok ? (lensCalc(sym, r) || {}) : {}, A = L?.ok ? (ftBuild(sym, 'A')?.rows || []) : [];
+  const E = MSC[id] || ['buffett', 'graham', 'lynch', 'greenblatt', 'piotroski', 'bazin', 'barsi', 'fisher'].includes(id) ? mstEval(id, r || {}, m, A, S.scr?.rows || null) : null;
+  const pick = o => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => v != null && typeof v !== 'object' && !/^(liq_at|holders_ref|holders_src|universe|ticker)$/.test(k)));
+  const hist = A.slice(-8).map(x => ({ano: String(x.pe || '').slice(0, 4), receita: x.rev, lucro: x.ni, ebitda: x.ebitda, margem: x.mrg != null ? +(+x.mrg).toFixed(1) : null, roe: x.roe != null ? +(+x.roe).toFixed(1) : null, divida_liquida: x.nd, caixa_operacional: x.ocf, caixa_livre: x.fcl, acoes: x.sh, lpa: x.eps, dividendo_por_acao: x.dps}));
+  const mm = {}; Object.entries(m).forEach(([k, v]) => { if (v == null) return; mm[k] = typeof v === 'number' ? +v.toFixed(2) : v; });
+  return {linha_screener: pick(r), indicadores_balanco: mm, historico_anual: hist, testes_do_metodo: E && !E.na ? E.t.map(t => ({teste: t.l, regra: t.d, valor: String(t.v).replace(/<[^>]+>/g, ''), passa: t.ok})) : E?.na || null, nota_extra: E?.extra ? E.extra.replace(/<[^>]+>/g, '') : null, dividendos: divInfo(r)?.fl?.map(x => x[1]) || []};
+}
+async function mvRun(id) {
+  const sym = normSym(S.fl.sym), r = dzMeRow(sym) || {symbol: sym}, M = mstById(id), B = MST_BIO[id], key = sym + '|' + id;
+  if (!B || S.mv.busy[key] || !DB.sample) return;
+  S.mv.busy[key] = true; S.mv.live[key] = ''; mvPaint(id);
+  const nm = shortName(r.name || S.dz?.ctx?.name || sym.replace('.SA', '')), etf = r.kind === 'etf', fundo = ['fii', 'reit'].includes(r.kind);
+  let mem = null; try { mem = await memGet(sym); } catch (e) {}
+  const D = mvData(id, sym, r), hoje = new Date().toLocaleDateString('pt-BR', {timeZone: 'America/Sao_Paulo'});
+  const prompt = `Você escreve, em português do Brasil e em linguagem simples, como ${M.nome} provavelmente veria ${etf ? 'o ETF' : fundo ? 'o fundo' : 'a empresa'} ${nm} (${sym.replace('.SA', '')}) hoje, ${hoje}, aplicando o método que ele publicou e praticou. É um exercício de interpretação do método para um investidor pessoa física brasileiro que investe também em dólar, não uma opinião real de ${M.nome} nem recomendação de compra.
+
+QUEM É ${M.nome.toUpperCase()} (${B.anos}): ${B.vida}
+O MÉTODO: ${B.estilo}
+AS PERGUNTAS QUE ELE FAZIA: ${B.pergunta.join(' ')}
+
+REGRAS
+- Fale de ${M.nome} na terceira pessoa ("Buffett provavelmente…", "pelo método dele…"). Não invente citações nem coloque frases entre aspas atribuídas a ele.
+- Use os números abaixo; cite os valores. Explique o porquê de cada resultado em termos do negócio (o que faz o ROE ser alto ou baixo, por que a dívida pesa, de onde vem o crescimento), não só se passou ou não.
+- Busque notícias recentes (ferramenta buscar_noticias, e leia 2 ou 3 com ler_materia) para responder as perguntas qualitativas do método: vantagem competitiva, gestão, setor, riscos. Diga quando algo não pôde ser verificado.
+- ${etf ? 'Para ETF, avalie o que o fundo carrega (índice, concentração, custo, domicílio e imposto para quem mora no Brasil) pela ótica do método; Buffett e Bogle recomendavam fundos de índice baratos para a maioria das pessoas.' : 'Se for banco ou seguradora, ignore os testes de dívida e caixa e use patrimônio, ROE e índice de eficiência.'}
+- Se faltar dado, diga o que faltou e como isso muda a conclusão.
+- Sem tabelas largas; frases curtas; no máximo 650 palavras.
+
+FORMATO (markdown, exatamente estes títulos)
+## Veredito provável
+Uma destas: **Provavelmente compraria**, **Compraria a um preço menor**, **Ficaria observando** ou **Provavelmente ficaria de fora**, e uma frase com o motivo principal.
+## O que ele olharia primeiro
+## Por que os números deram esse resultado
+## O que os números não mostram
+## A que preço ficaria interessante
+(use a régua dele: margem de segurança, PEG 1, preço-teto, rendimento do lucro, ou diga por que preço não é o centro da questão)
+## O que acompanhar daqui para frente
+3 a 5 itens objetivos.
+
+DADOS DA PLATAFORMA (JSON)
+${JSON.stringify(D).slice(0, 26000)}
+MEMÓRIA DA EMPRESA (projetos, estratégia, o que já se sabe; JSON)
+${JSON.stringify(mem?.data || {}).slice(0, 7000)}`;
+  const srcs = [];
+  const tools = [
+    {name: 'buscar_noticias', description: 'Busca notícias recentes sobre a empresa ou o setor (Google Notícias, Yahoo Finance pelo ticker, InfoMoney, Money Times, Seu Dinheiro). Cada item tem n; quando pode_ler for true, use ler_materia com esse n.',
+      inputSchema: {type: 'object', properties: {consulta: {type: 'string'}, idioma: {type: 'string', enum: ['pt', 'en']}}, required: ['consulta']},
+      execute: async ({consulta, idioma}) => { const l = await DB.action('news_search', {q: consulta, lang: idioma || (isBR(sym) ? 'pt' : 'en'), symbol: srcs.length ? null : yahooSym(sym)}) || []; const toks = newsToks(consulta + ' ' + nm);
+        return l.filter(n => /^https:\/\//.test(n.link || '') && n.title).filter(n => !/^(InfoMoney|Money Times|Seu Dinheiro)$/.test(n.source) || newsHit(n, toks)).slice(0, 14).map(n => { n.title = htmlDecode(n.title); n.summary = htmlDecode(n.summary || ''); let k = srcs.findIndex(x => x.link === n.link); if (k < 0) { srcs.push(n); k = srcs.length - 1; } return {n: k, titulo: n.title, fonte: n.source, data: n.date, resumo: n.summary || undefined, pode_ler: !!n.pode_ler}; }); }},
+    {name: 'ler_materia', description: 'Lê o texto de uma notícia de buscar_noticias (só as com pode_ler true).', inputSchema: {type: 'object', properties: {n: {type: 'number'}}, required: ['n']},
+      execute: async ({n}) => { const it = srcs[n]; if (!it) throw new Error('Notícia não encontrada'); if (!it.pode_ler) throw new Error('Esta fonte só tem a manchete'); const t = await articleFetch(it.link); it.read = true; return {titulo: it.title, fonte: it.source, data: it.date, texto: t.slice(0, 9000)}; }}
+  ];
+  try {
+    const res = await DB.sample(prompt, {modelTier: 'default', cache: false, tools: typeof capTools === 'function' ? capTools(tools) : tools, onText: ({text}) => { S.mv.live[key] = text; const el = document.querySelector('#mv-' + id + ' .mv-out'); if (el) el.innerHTML = md(text); else mvPaint(id); }});
+    let acc = res?.text || S.mv.live[key] || '';
+    if (!acc.trim()) throw new Error('A IA não devolveu texto.');
+    const read = srcs.filter(n => n.read);
+    if (read.length) acc += '\n\n### Notícias lidas\n' + read.slice(0, 8).map(n => `- [${String(n.title || '').replace(/[\[\]]/g, '')}](${n.link}) · ${n.source || ''}${n.date ? ' · ' + n.date.split('-').reverse().join('/') : ''}`).join('\n');
+    acc += `\n\n*Interpretação do método de ${M.nome} feita pela IA com os dados de ${hoje}. Não é opinião real dele nem recomendação.*`;
+    await DB.save('dossier_notes', {symbol: sym, kind: 'mestre', title: 'Visão de ' + M.nome, body: acc});
+    toast('Visão guardada no dossiê'); await loadDossier();
+  } catch (e) { toast(e?.code === 'not_granted' ? 'A visão precisa da sua autorização para usar a IA.' : friendly(e), true); }
+  finally { delete S.mv.busy[key]; delete S.mv.live[key]; mvPaint(id); }
+}
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-mv]'); if (!b || b.disabled) return; mvRun(b.dataset.mv); });
+
+/* ---------- cartões do dossiê com retrato e visão ---------- */
+const _mstPanelV951 = mstPanel;
+mstPanel = function (sym) {
+  let h = _mstPanelV951.apply(this, arguments);
+  const r = dzMeRow(sym);
+  if (!r && S.scr) { // empresa fora da base de fundamentos: ainda dá para pedir a visão
+    const nm = S.dz?.ctx?.name || sym.replace('.SA', '');
+    return `<section class="panel mst-panel" id="mst-panel"><h3 style="margin:0">O que os grandes investidores diriam de ${esc(nm)}</h3><p class="faint">Este ativo ainda não está na base de fundamentos, então as réguas numéricas ficam de fora. A visão de cada mestre usa os balanços e as notícias.</p><div class="mst-cards">${['buffett', 'munger', 'lynch', 'graham', 'marks', 'templeton', 'fisher', 'bogle'].map(id => `<article class="mst-card mst-na" id="mst-${id}"><div class="mst-b">${mstPortrait(id)}${mvBox(id, sym, {symbol: sym, name: nm})}</div></article>`).join('')}</div></section>`;
+  }
+  if (!r) return h;
+  const etf = r.kind === 'etf';
+  // cada cartão: retrato no topo do corpo e a visão no fim
+  MST.forEach(M => {
+    if (!MST_BIO[M.id]) return;
+    const open = `id="mst-${M.id}">`, i = h.indexOf(open); if (i < 0) return;
+    const b = h.indexOf('<div class="mst-b">', i), end = h.indexOf('</article>', i);
+    if (b > 0 && b < end) { const at = b + '<div class="mst-b">'.length; h = h.slice(0, at) + mstPortrait(M.id) + h.slice(at); }
+    else if (M.id === 'bogle') { const hd = h.indexOf('</header>', i); if (hd > 0 && hd < end) h = h.slice(0, hd + 9) + mstPortrait('bogle') + h.slice(hd + 9); }
+    const end2 = h.indexOf('</article>', i); const bodyEnd = h.lastIndexOf('</div></article>', end2 + 10);
+    if (b > 0 && bodyEnd > i && bodyEnd <= end2) h = h.slice(0, bodyEnd) + mvBox(M.id, sym, r) + h.slice(bodyEnd);
+  });
+  // mestres só de visão (e ETFs): cartões extras
+  const extra = (etf ? ['buffett', 'bogle', 'graham', 'marks', 'templeton', 'lynch'] : ['munger', 'templeton', 'marks']).filter(id => etf || !h.includes(`id="mst-${id}"`));
+  const cards = extra.map(id => { const M = mstById(id), open = S.mst.open[id] ?? true;
+    return `<article class="mst-card mst-na" id="mst-${id}"><header><button type="button" class="mst-tg" data-mst-tg="${id}" aria-expanded="${open}"><span class="mst-badge">${ic('spark')}</span><span class="mst-hn"><b>${esc(M.nome)}</b><span>${esc(M.ideia)}</span></span><span class="mst-v">${etf ? 'visão para ETF' : 'só visão'}</span></button></header>${open ? `<div class="mst-b">${mstPortrait(id)}${mvBox(id, sym, r)}</div>` : ''}</article>`; }).join('');
+  if (etf) h = h.replace(/<div class="mst-chips">[\s\S]*?<div class="mst-cards">[\s\S]*<\/div>\s*<p class="faint mst-foot">/, `<p class="mst-sum">Para ETF, as réguas feitas para empresas não se aplicam. Leia como cada mestre veria o fundo: o que ele carrega, o custo e o risco.</p><div class="mst-cards">${cards}</div>\n    <p class="faint mst-foot">`);
+  else h = h.replace('</div>\n    <p class="faint mst-foot">', cards + '</div>\n    <p class="faint mst-foot">');
+  return h.replace('Cada cartão aplica as regras publicadas de um investidor ou método a esta empresa, com os números da plataforma.', 'Cada cartão aplica as regras publicadas de um investidor a esta empresa e, no fim, a IA escreve a visão dele: o porquê de cada número, o que os números não mostram e a que preço ficaria interessante.');
+};
+/* ETF no dossiê: sem testes, só visões */
+const _mstEvalV951 = mstEval;
+mstEval = function (id, r) { if (r?.kind === 'etf') return {t: [], extra: '', na: 'Régua feita para empresas.'}; return _mstEvalV951.apply(this, arguments); };
+
+/* tela de estratégias: retrato completo do mestre escolhido */
+const _vMestresV951 = vMestres;
+vMestres = function () {
+  const h = _vMestresV951.apply(this, arguments), id = MSC[S.mst.sel] ? S.mst.sel : 'buffett';
+  if (!MST_BIO[id]) return h;
+  return h.replace('<div class="mst-intro"><div><h4>', `${mstPortrait(id, true)}<div class="mst-intro"><div><h4>`)
+    .replace('Clique numa empresa para ver o cartão completo de cada mestre no dossiê.', 'Clique numa empresa para ver o cartão de cada mestre no dossiê e pedir a visão dele sobre ela.');
+};
+</script>
+<style>
+.mp{display:grid;grid-template-columns:56px minmax(0,1fr);gap:12px;padding:12px;margin:6px 0 10px;border-radius:14px;background:var(--surface-2)}
+.mp-full{grid-template-columns:84px minmax(0,1fr);padding:16px;margin:12px 0}
+.mp-seal{width:56px;height:56px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--ink-3);box-shadow:inset 0 0 0 4px var(--surface-2),inset 0 0 0 5px var(--line);background:var(--surface)}
+.mp-full .mp-seal{width:84px;height:84px}
+.mp-seal span{font-family:Georgia,'Times New Roman',serif;font-size:1.15rem;font-weight:700;letter-spacing:.04em;color:var(--ink)}.mp-full .mp-seal span{font-size:1.7rem}
+.mp-h{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}.mp-h b{font-size:.98rem}.mp-h span{font-size:.76rem}
+.mp p{margin:6px 0;font-size:.82rem;line-height:1.55;color:var(--ink-2);max-width:95ch}
+.mp-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:8px}.mp-cols h5{margin:0 0 4px;font-size:.8rem}
+.mp-cols ul,.mp-more ul{margin:0;padding-left:16px;font-size:.8rem;line-height:1.5;color:var(--ink-2)}
+.mp-more{font-size:.8rem}.mp-more summary{cursor:pointer;color:var(--ink-2);font-weight:600}
+.mp-wiki{display:inline-flex;gap:6px;align-items:center;font-size:.76rem;margin-top:6px;color:var(--accent)}.mp-wiki svg{stroke:currentColor}
+.mvz{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line)}.mv-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.mv-h h5{margin:0;display:flex;gap:6px;align-items:center;font-size:.86rem}.mv-h svg{stroke:currentColor}
+.mv-out{margin-top:8px;font-size:.86rem;line-height:1.6}.mv-out h2{font-size:.95rem;margin:14px 0 4px}.mv-out h3{font-size:.86rem;margin:12px 0 4px}
+.mv-hint,.mv-when{font-size:.78rem;margin:6px 0 0;color:var(--ink-3)}
+.mst-na .mst-badge svg{stroke:currentColor}
+@media (max-width:760px){.mp,.mp-full{grid-template-columns:44px minmax(0,1fr)}.mp-seal,.mp-full .mp-seal{width:44px;height:44px}.mp-seal span,.mp-full .mp-seal span{font-size:.95rem}}
 </style>
